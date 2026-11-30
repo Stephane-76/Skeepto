@@ -20,6 +20,12 @@ The same screen and menus, in the browser. **File → Import Excel** opens an
 disk, no MongoDB. **File → Open** and **File → Download** do the same for a
 `.sker`, which stays on your machine.
 
+Want to see the grid around that engine? Open the light version in the
+browser, or build the desktop app below.
+
+[![Try Skeepto](https://img.shields.io/badge/Try-www.skeema.fr%2Ftry-0EA5E9?style=for-the-badge)](https://www.skeema.fr/try)
+
+
 ```javascript
 const ss = new SpreadSheet.UISpreadSheet();
 ss.NewWorkBook("demo");
@@ -38,12 +44,6 @@ is `tApi` in C++. There is no npm package yet — clone this app or the engine.
 | Read / write `.xlsx` | yes | no | yes |
 | Evaluate Excel formulas | no | JavaScript | C++ → WASM |
 | Same binary in browser and Node | — | — | yes |
-
-Want to see the grid around that engine? Open the light version in the
-browser, or build the desktop app below.
-
-
-[![Try Skeepto](https://img.shields.io/badge/Try-www.skeema.fr%2Ftry-0EA5E9?style=for-the-badge)](https://www.skeema.fr/try)
 
 ## Desktop app (Electron)
 
