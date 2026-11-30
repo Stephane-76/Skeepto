@@ -17,6 +17,7 @@ import {
   getTextDocumentSession,
 } from './SkActiveFile.js';
 import { isDesktop } from './desktop/SkDesktopMode.js';
+import { isTryMode } from './SkTryMode.js';
 
 function RequireSpreadsheetSession({ children }) {
   const session = getSpreadsheetSession();
@@ -56,8 +57,9 @@ export const AppRoutes = ({ isLoggedIn, showLogin, onLoginSuccess }) => {
     <Routes>
       <Route
         path="/"
-        element={<Navigate to={isDesktop ? '/spreadsheet' : '/virtualdisk'} replace />}
+        element={<Navigate to={isDesktop || isTryMode() ? '/spreadsheet' : '/virtualdisk'} replace />}
       />
+      <Route path="/try" element={<Navigate to="/spreadsheet" replace />} />
       <Route path="/virtualdisk" element={<SkVirtualDisk />} />
       <Route
         path="/spreadsheet"

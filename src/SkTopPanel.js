@@ -2,12 +2,14 @@ import React from 'react';
 import { SkMenu } from './component/SkMenu.js';
 import SkThemeFlipToggle from './component/SkThemeFlipToggle.js';
 import {
+  getActiveFile,
   getActiveFilePath,
   subscribe,
   hydrateActiveFileFromSession,
   SK_ACTIVE_FILE_EVENT,
 } from './SkActiveFile.js';
 import { isDesktop } from './desktop/SkDesktopMode.js';
+import { isTryMode } from './SkTryMode.js';
 
 /**
  * TopPanel - Top navigation bar component
@@ -40,7 +42,9 @@ export class TopPanel extends React.Component {
   render() {
     const { menuItems, onMenuAction, isLoggedIn, user, onToggleLeftPanel, panelLeft, onLogout } = this.props;
     const { activeFilePath } = this.state;
-    const pathLabel = activeFilePath || 'No item selected';
+    const pathLabel = isTryMode()
+      ? (getActiveFile()?.name || 'Untitled.sker')
+      : (activeFilePath || 'No item selected');
 
     // Desktop (Electron) uses the native menu bar and moves the light/dark
     // theme toggle into the spreadsheet command toolbar (SkSpTopCommand), so
@@ -53,7 +57,7 @@ export class TopPanel extends React.Component {
       <div className="top-panel">
         <div className="top-left-panel">
           <div className="top-left-toolbar">
-            {isLoggedIn && (
+            {isLoggedIn && !isTryMode() && (
               <button
                 type="button"
                 className="toggle-panel-btn"
@@ -82,13 +86,13 @@ export class TopPanel extends React.Component {
         <div className="top-right-panel">
           <div data-tour="user-info" className="top-user-info">
             {/* Desktop (Electron) has no login/session, so hide the user name. */}
-            {!isDesktop && (
+            {!isDesktop && !isTryMode() && (
               <div className="top-user-name">{isLoggedIn ? user : 'Logout'}</div>
             )}
             {isLoggedIn && (
               <div className="top-user-actions">
                 {/* No logout in desktop mode: there is no session to end. */}
-                {!isDesktop && (
+                {!isDesktop && !isTryMode() && (
                   <button
                     type="button"
                     className="top-logout-btn"

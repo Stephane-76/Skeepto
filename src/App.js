@@ -13,6 +13,14 @@ import SkLoadingSpinner from './component/SkLoadingSpinner.js';
 import { isDesktop } from './desktop/SkDesktopMode.js';
 import { initDesktopBridge, seedInitialWorkbookSession } from './desktop/SkDesktopBridge.js';
 import {
+  bootTryMode,
+  downloadTryWorkbook,
+  installTryShortcuts,
+  isTryMode,
+  newTryWorkbook,
+  openTryWorkbook,
+} from './SkTryMode.js';
+import {
   performAppLogout,
   startIdleSessionMonitor,
   stopIdleSessionMonitor,
@@ -54,17 +62,21 @@ class App extends React.Component {
     // Desktop: seed an untitled workbook session so /spreadsheet resolves on
     // the very first render (before componentDidMount wires the bridge).
     seedInitialWorkbookSession();
+    // Public /try: blank local workbook, no login and no virtual disk.
+    bootTryMode();
+    const tryMode = isTryMode();
 
-    // Desktop (Electron) build has no server auth: always treat as logged in.
+    // Desktop (Electron) and /try have no server auth: always treat as logged in.
     const hasSession =
       isDesktop ||
+      tryMode ||
       (typeof sessionStorage !== 'undefined' &&
         !!sessionStorage.getItem('jwt') &&
         !!sessionStorage.getItem('user'));
 
     this.state = {
       leftPanelWidth: 48,
-      user: isDesktop ? 'desktop' : hasSession ? sessionStorage.getItem('user') : 'logout',
+      user: isDesktop ? 'desktop' : tryMode ? 'Demo' : hasSession ? sessionStorage.getItem('user') : 'logout',
       showLogin: !hasSession,
       isLoggedIn: hasSession,
       panelleft: false,
@@ -171,7 +183,22 @@ class App extends React.Component {
       this.setState({ busyText: text ? String(text) : null, busyProgress: wPct });
     };
 
-    if (isDesktop) {
+    if (isTryMode()) {
+      // Public demo: sheet only. No login, no virtual disk, no MongoDB.
+      this.setState({
+        isLoggedIn: true,
+        showLogin: false,
+        user: 'Demo',
+        panelleft: false,
+      });
+      this._stopTryShortcuts = installTryShortcuts();
+      const path = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
+      if (path === '/try' || path === '/' || path === '/login') {
+        if (typeof window.__skerNavigate === 'function') {
+          window.__skerNavigate('/spreadsheet', { replace: true });
+        }
+      }
+    } else if (isDesktop) {
       // No login, no server session, no idle monitor: go straight to the sheet.
       this.setState({
         isLoggedIn: true,
@@ -253,6 +280,7 @@ class App extends React.Component {
   };
 
   componentWillUnmount() {
+    if (this._stopTryShortcuts) this._stopTryShortcuts();
     delete window.__skerPerformAppLogout;
     delete window.__skerSetBusy;
     stopIdleSessionMonitor();
@@ -361,6 +389,20 @@ class App extends React.Component {
   // Handle menu actions
   handleMenuAction = (id) => {
     //console.log('Menu action:', id);
+
+    // Public /try File menu: local workbook only, never the virtual disk.
+    if (id === 'try-new') {
+      newTryWorkbook();
+      return;
+    }
+    if (id === 'try-open') {
+      void openTryWorkbook();
+      return;
+    }
+    if (id === 'try-download') {
+      void downloadTryWorkbook();
+      return;
+    }
 
     const isSpreadsheetAction = this.menuRequiresSpreadsheet(id);
 
@@ -538,7 +580,7 @@ class App extends React.Component {
                 resizeHandleRef={this.resizeHandle}
               />
               <GuidedTour
-                enabled={isLoggedIn}
+                enabled={isLoggedIn && !isTryMode()}
                 autoStart={false}
                 onBeforeStart={this.openLeftPanel}
               />

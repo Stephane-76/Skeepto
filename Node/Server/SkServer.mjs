@@ -89,6 +89,7 @@ if (STATIC_ROOT) {
 
 // Marketing page in skeepto/promo (filled by the deploy from skeepto-web).
 // Served at / so www.skeema.fr opens it. The app stays on /login, /virtualdisk, /spreadsheet.
+// Public one-click sheet (no login, no virtual disk, no MongoDB): /try
 function resolveLandingRoot() {
   const candidates = [];
   if (process.env.LANDING_ROOT) {
@@ -127,6 +128,19 @@ function sendLandingFile(reply, relativePath) {
   }
   const type = LANDING_TYPES[path.extname(file).toLowerCase()];
   if (type) reply.type(type);
+  // Landing "Try" is authored as /login. Serve a local-sheet Try (/try) and
+  // keep the old action as "Try with server" (/login).
+  if (relativePath === 'index.html') {
+    const oldTry = '<a class="btn btn-primary" href="/login">Try</a>';
+    const tryButtons =
+      '<a class="btn btn-primary" href="/try">Try</a>\n' +
+      '        <a class="btn btn-secondary" href="/login">Try with server</a>';
+    let html = fs.readFileSync(file, 'utf8');
+    if (!html.includes('>Try with server<') && html.includes(oldTry)) {
+      html = html.replaceAll(oldTry, tryButtons);
+    }
+    return reply.send(html);
+  }
   return reply.send(fs.createReadStream(file));
 }
 
