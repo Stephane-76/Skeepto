@@ -6,6 +6,7 @@ import App from './App';
 import { BrowserRouter, useNavigate } from 'react-router-dom';
 import reportWebVitals from './reportWebVitals';
 import { isDesktop } from './desktop/SkDesktopMode.js';
+import { isTryMode } from './SkTryMode.js';
 
 initTheme();
 
@@ -37,7 +38,7 @@ const appTree = (
 // Desktop mounts the spreadsheet as the boot route; StrictMode's dev-only
 // double mount/unmount leaves orphaned window listeners that dereference the
 // (now nulled) interface. Keep StrictMode for the web build, skip it on desktop.
-root.render(isDesktop ? appTree : <React.StrictMode>{appTree}</React.StrictMode>);
+root.render(isDesktop || isTryMode() ? appTree : <React.StrictMode>{appTree}</React.StrictMode>);
 
 // If you want to start measuring performance in your app, pass a function
 // to log results (for example: reportWebVitals(console.log))

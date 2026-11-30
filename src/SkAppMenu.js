@@ -1,6 +1,25 @@
 import React from 'react';
 import { buildSpreadsheetMenuItems } from './spreadsheet/SkeeptoMenu.js';
 import { isSpreadsheetLoaded } from './SkActiveFile.js';
+import { isTryMode } from './SkTryMode.js';
+
+// Drop menu entries that call the collaboration server. Used by the public
+// /try sheet so a visitor never hits login, MongoDB, or the virtual disk.
+function omitServerTools(items) {
+  const drop = new Set(['tools-ai-assistant', 'tools-chat']);
+  const out = [];
+  for (const item of items || []) {
+    if (drop.has(item.id)) continue;
+    if (item.type === 'separator') {
+      if (out.length === 0 || out[out.length - 1].type === 'separator') continue;
+      out.push(item);
+      continue;
+    }
+    out.push(item.items ? { ...item, items: omitServerTools(item.items) } : item);
+  }
+  if (out.length > 0 && out[out.length - 1].type === 'separator') out.pop();
+  return out;
+}
 
 // Icons in black and white
 export const Icons = {
@@ -182,6 +201,26 @@ export const getMenuItems = (
         label: 'Navigation',
         items: navigationItems,
     };
+
+    if (isTryMode()) {
+        const fileMenu = {
+            id: 'file',
+            label: 'File',
+            items: [
+                { id: 'try-new', label: 'New', onClick: () => onMenuClick('try-new') },
+                { id: 'try-open', label: 'Open…', onClick: () => onMenuClick('try-open') },
+                { id: 'try-download', label: 'Download…', onClick: () => onMenuClick('try-download') },
+            ],
+        };
+        const sheetMenus = buildSpreadsheetMenuItems(
+            onMenuClick,
+            { gridVisible, zoomPercent },
+            Icons
+        ).map((menu) => (
+            menu.id === 'tools' ? { ...menu, items: omitServerTools(menu.items) } : menu
+        ));
+        return [fileMenu, ...sheetMenus];
+    }
 
     if (!isSpreadsheet) {
         return [navigationMenu];

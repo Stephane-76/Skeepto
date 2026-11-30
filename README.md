@@ -32,8 +32,16 @@ is `tApi` in C++. There is no npm package yet — clone this app or the engine.
 | Evaluate Excel formulas | no | JavaScript | C++ → WASM |
 | Same binary in browser and Node | — | — | yes |
 
-Want to see the grid around that engine? Build or download the desktop app
-below.
+Want to see the grid around that engine? Open the light version in the
+browser, or build the desktop app below.
+
+## Light version
+
+The same screen and menus, in the browser. No install, no account, no virtual
+disk, no MongoDB. The workbook stays on your machine: **File → Open** reads a
+`.sker`, **File → Download** saves it.
+
+[![Try Skeepto](https://img.shields.io/badge/Try-www.skeema.fr%2Ftry-0EA5E9?style=for-the-badge)](https://www.skeema.fr/try)
 
 ## Desktop app (Electron)
 

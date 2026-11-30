@@ -20,7 +20,7 @@ import {
   setRibbonVisible,
   subscribeRibbonVisible,
 } from "./SkRibbonVisible.js";
-import { isDesktop } from "../desktop/SkDesktopMode.js";
+import { isOfflineClient } from "../SkTryMode.js";
 
 class SkSpControlPanel extends SkComponent {
   constructor(props) {
@@ -239,7 +239,7 @@ class SkSpControlPanel extends SkComponent {
           >
             {ribbonVisible ? '▲' : '▼'}
           </button>
-          {!isDesktop && (
+          {!isOfflineClient() && (
             <button
               type="button"
               className="SkPanelCloseBtn SkSpControlPanel-close"

@@ -5,7 +5,12 @@
 // desktop signal (window.skerDesktop, injected by electron/preload.js) to skip it entirely.
 export function isChatTransportDisabled() {
     try {
-        return typeof window !== "undefined" && !!window.skerDesktop;
+        if (typeof window === "undefined") return false;
+        if (window.skerDesktop) return true;
+        // Public /try sheet has no collaboration server behind it.
+        const path = (window.location.pathname || "/").replace(/\/+$/, "") || "/";
+        if (path === "/try") return true;
+        return sessionStorage.getItem("skerTry") === "1";
     } catch (wErr) {
         return false;
     }

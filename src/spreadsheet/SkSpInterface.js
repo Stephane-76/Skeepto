@@ -29,7 +29,7 @@ import {
 } from "./SkTableFilter.js";
 import { createTableFromSelection } from "./SkCreateTableFromSelection.js";
 import { clearFormFocus, focusFirstFormWidget, rememberFormStops } from "./SkFormInput.js";
-import { isDesktop } from "../desktop/SkDesktopMode.js";
+import { isOfflineClient } from "../SkTryMode.js";
 import { DrawCell } from "./SkDrawCell.js";
 import {
   isActiveSpreadsheetReadOnly,
@@ -100,7 +100,7 @@ function PostMessage(sJson, forceCursorBroadcast = false) {
   // or touching the chat transport (which is disabled in desktop anyway). Read the
   // live global (window.skerDesktop) rather than the import-time const to avoid any
   // module-load ordering doubt.
-  if (isDesktop || (typeof window !== "undefined" && !!window.skerDesktop)) {
+  if (isOfflineClient() || (typeof window !== "undefined" && !!window.skerDesktop)) {
     return;
   }
 
@@ -449,8 +449,8 @@ class SkSpInterface {
     
     // Load Chat 
     async joinChat() {
-      // Desktop build has no collaboration server.
-      if (isDesktop) {
+      // Desktop and the public /try sheet have no collaboration server.
+      if (isOfflineClient()) {
         return;
       }
       // Skip if already connected to the same room
@@ -464,14 +464,14 @@ class SkSpInterface {
       this.m_SkSpChat.leaveRoom('spreadsheet');
     }
     async waitRoomUsers() {
-      if (isDesktop) {
+      if (isOfflineClient()) {
         return;
       }
       return await this.m_SkSpChat.waitRoomUsers();
     }
     
     async loadConnectedUsers() {
-      if (isDesktop) {
+      if (isOfflineClient()) {
         this.m_ConnectedUsers = [];
         return(true);
       }
@@ -535,7 +535,7 @@ class SkSpInterface {
     // Broadcast that the local user is leaving the given workbook so that other
     // collaborators can immediately remove the stale remote cursor for this user.
     async broadcastLeaveWorkBook(uri) {
-      if (isDesktop) return;
+      if (isOfflineClient()) return;
       if (!uri) return;
       try {
         const wEmail = (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('email')) || '';
@@ -5753,7 +5753,7 @@ class SkSpInterface {
 
     async sendMoveCell(sCursor, options = {}) {
       // Desktop build has no collaboration server: nothing to broadcast.
-      if (isDesktop) {
+      if (isOfflineClient()) {
         return;
       }
       const wUser=new SkSpUser(sessionStorage.getItem('email'),sessionStorage.getItem('name'),sessionStorage.getItem('firstname'));

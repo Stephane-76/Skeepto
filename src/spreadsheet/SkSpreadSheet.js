@@ -27,6 +27,7 @@ import {
 import { applySpreadsheetLang, getSpreadsheetLang } from './SkeeptoLang.js';
 import { fetchWorkbookJsonAndOpenOnServer } from './SkeeptoServerApi.js';
 import { isDesktop, getDesktopBridge } from '../desktop/SkDesktopMode.js';
+import { isTryMode, takeStagedTryWorkbook } from '../SkTryMode.js';
 import { rememberWorkbookDiskPath } from '../desktop/SkDesktopBridge.js';
 import { debugFormatOnServer } from './SkDebugFormatServer.js';
 import { loadFormatCatalog, applyNumberFormatByIndex } from './SkNumberFormatMenu.js';
@@ -652,8 +653,8 @@ class SkSpreadSheet extends SkComponent {
     window.__skerHandleSpreadsheetMenuAction = (actionId) => {
       this.handleSpreadsheetMenuAction(actionId);
     };
-    // Desktop: let the native File menu ask us to (re)load from the current session.
-    if (isDesktop) {
+    // Desktop File menu and the public /try File menu both reload from the session.
+    if (isDesktop || isTryMode()) {
       window.__skerDesktopLoadFromSession = () => this.checkForVirtualDiskFile();
     }
 
@@ -688,8 +689,8 @@ class SkSpreadSheet extends SkComponent {
       if (sessionForName?.name) {
         this.setState({ openingFileName: sessionForName.name });
       }
-       // Desktop build has no collaboration server: skip chat room / roster.
-       if (!isDesktop) {
+       // Desktop and /try have no collaboration server: skip chat room / roster.
+       if (!isDesktop && !isTryMode()) {
          // Detect a client/server WASM build mismatch (advisory, non-blocking):
          // replaying ops across mismatched binaries crashes the server instances.
          // Fire-and-forget so the app keeps loading behind the warning.
@@ -876,11 +877,73 @@ class SkSpreadSheet extends SkComponent {
     }
   }
 
+  // Drop in-memory workbooks so New / Open on /try does not stack engines.
+  async dropLoadedWorkbooks() {
+    try {
+      const wUris = window.SkUISpreadSheet?.listWorkBookUris?.() || [];
+      for (const wUri of wUris) {
+        if (this.m_SpInterface?.deleteWorkBook) {
+          await this.m_SpInterface.deleteWorkBook(wUri);
+        }
+      }
+    } catch (wError) {
+      console.warn('dropLoadedWorkbooks failed', wError);
+    }
+  }
+
+  // Public /try: create a blank workbook, or read a .sker the visitor picked.
+  // Never calls the server.
+  async loadTryWorkbook() {
+    let wFileData = getSpreadsheetSession();
+    if (!wFileData?.path || !this.m_SpInterface) {
+      return;
+    }
+    try {
+      this.setState({ loadingFile: true, openingFileName: wFileData.name });
+      await this.waitForSpreadSheetReady();
+      await this.m_SpInterface.loadWebAssembly();
+      await this.dropLoadedWorkbooks();
+
+      const wStaged = takeStagedTryWorkbook();
+      if (wFileData.isNew || !wStaged) {
+        if (!wFileData.isNew) {
+          // Refresh dropped the in-memory file. Start blank instead of asking Mongo.
+          wFileData = {
+            path: `untitled://${Date.now()}.sker`,
+            name: 'Untitled.sker',
+            canWrite: true,
+            isNew: true,
+            local: true,
+          };
+          syncSpreadsheetSession(wFileData);
+        }
+        await this.m_SpInterface.newWorkBook(wFileData.path);
+      } else {
+        const wJson = this.normalizeWorkbookJsonStringForWasm(wStaged);
+        const wEngineUri = this.extractWorkbookUri(wJson) || wFileData.path;
+        await this.m_SpInterface.loadWorkBook(wEngineUri, wJson);
+      }
+
+      syncSpreadsheetSession(wFileData);
+      setActiveFilePath(wFileData.path, { name: wFileData.name, source: 'spreadsheet' });
+    } catch (wError) {
+      console.error('Error loading try workbook:', wError);
+      this.setState({ error: wError?.message || 'Loading failed' });
+    } finally {
+      this.setState({ loadingFile: false });
+    }
+  }
+
   // Check for files from Virtual Disk and load them automatically
   async checkForVirtualDiskFile() {
     // Desktop build loads from the local filesystem, not the virtual disk.
     if (isDesktop) {
       await this.loadDesktopWorkbook();
+      return;
+    }
+    // Public /try sheet: blank workbook or a .sker the visitor just opened.
+    if (isTryMode()) {
+      await this.loadTryWorkbook();
       return;
     }
     // Wait for the SpreadSheet to be ready with a timeout
