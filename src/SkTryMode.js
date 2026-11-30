@@ -2,7 +2,8 @@
 // Public one-click sheet (www.skeema.fr/try).
 // Same React grid and menus as the app, running entirely in the browser WASM
 // engine. No login, no virtual disk, no MongoDB. Files stay on the visitor's
-// machine: Open reads a .sker, Download writes one.
+// machine: Open reads a .sker, Download writes one. Import Excel and Export
+// Excel call the server's SkExcelLib (no account, no virtual disk).
 // =============================================================================
 
 import { isDesktop } from './desktop/SkDesktopMode.js';
@@ -141,14 +142,46 @@ function extractWorkbookUri(text) {
   }
 }
 
-function pickSkerFile() {
+function pickFile(accept) {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = '.sker,application/json';
+    input.accept = accept;
     input.onchange = () => resolve(input.files && input.files[0] ? input.files[0] : null);
     input.click();
   });
+}
+
+function pickSkerFile() {
+  return pickFile('.sker,application/json');
+}
+
+function setBusy(text) {
+  if (typeof window.__skerSetBusy === 'function') {
+    window.__skerSetBusy(text || null, null);
+  }
+}
+
+function downloadBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+async function readError(response) {
+  const text = await response.text();
+  try {
+    const parsed = JSON.parse(text);
+    if (parsed && typeof parsed.error === 'string' && parsed.error) return parsed.error;
+  } catch {
+    // The body is not a JSON error.
+  }
+  return text && text.length < 300 ? text : '';
 }
 
 export async function openTryWorkbook() {
@@ -205,15 +238,89 @@ export async function downloadTryWorkbook() {
   const session = getSpreadsheetSession();
   let name = session?.name || 'Untitled.sker';
   if (!/\.sker$/i.test(name)) name = `${name}.sker`;
-  const blob = new Blob([json], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
+  downloadBlob(new Blob([json], { type: 'application/json' }), name);
+}
+
+/** Import an .xlsx through SkExcelLib and open the resulting workbook. */
+export async function importTryExcel() {
+  const file = await pickFile('.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  if (!file) return;
+  setBusy('Importing Excel…');
+  try {
+    const response = await fetch('/api/try/import-xlsx', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/octet-stream',
+        'X-Filename': encodeURIComponent(file.name || 'workbook.xlsx'),
+      },
+      body: await file.arrayBuffer(),
+    });
+    if (!response.ok) {
+      showError((await readError(response)) || 'Excel import failed.');
+      return;
+    }
+    const text = await response.text();
+    const uri = extractWorkbookUri(text);
+    if (!uri) {
+      showError('Excel import did not produce a workbook.');
+      return;
+    }
+    stagedWorkbookJson = text;
+    const stem = String(file.name || 'workbook').replace(/\.xlsx$/i, '');
+    syncSpreadsheetSession({
+      path: uri,
+      name: `${stem}.sker`,
+      canWrite: true,
+      isNew: false,
+      local: true,
+    });
+    requestSessionLoad();
+  } catch (error) {
+    console.error('[try] excel import failed', error);
+    showError(error?.message || 'Excel import failed.');
+  } finally {
+    setBusy(null);
+  }
+}
+
+/** Export the open workbook to an .xlsx download via SkExcelLib. */
+export async function exportTryExcel() {
+  const ui = typeof window !== 'undefined' ? window.SkUISpreadSheet : null;
+  if (!ui || typeof ui.writeJson !== 'function' || typeof ui.getActiveWorkBook !== 'function') {
+    return;
+  }
+  setBusy('Exporting to Excel…');
+  try {
+    await window.SkSpreadSheet?.waitForRecalcIdle?.();
+    const uri = ui.getActiveWorkBook();
+    const json = uri ? ui.writeJson(uri) : '';
+    if (typeof json !== 'string' || json.length === 0) {
+      showError('Nothing to export yet.');
+      return;
+    }
+    const session = getSpreadsheetSession();
+    let name = session?.name || 'workbook.sker';
+    if (!/\.sker$/i.test(name)) name = `${name}.sker`;
+    const response = await fetch('/api/try/export-xlsx', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'X-Filename': encodeURIComponent(name),
+      },
+      body: json,
+    });
+    if (!response.ok) {
+      showError((await readError(response)) || 'Excel export failed.');
+      return;
+    }
+    const blob = await response.blob();
+    downloadBlob(blob, name.replace(/\.sker$/i, '.xlsx'));
+  } catch (error) {
+    console.error('[try] excel export failed', error);
+    showError(error?.message || 'Excel export failed.');
+  } finally {
+    setBusy(null);
+  }
 }
 
 /** Cmd/Ctrl+N, O, S — same letters as the desktop File menu. */

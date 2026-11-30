@@ -15,6 +15,8 @@ import { initDesktopBridge, seedInitialWorkbookSession } from './desktop/SkDeskt
 import {
   bootTryMode,
   downloadTryWorkbook,
+  exportTryExcel,
+  importTryExcel,
   installTryShortcuts,
   isTryMode,
   newTryWorkbook,
@@ -401,6 +403,14 @@ class App extends React.Component {
     }
     if (id === 'try-download') {
       void downloadTryWorkbook();
+      return;
+    }
+    if (id === 'try-import-xlsx') {
+      void importTryExcel();
+      return;
+    }
+    if (id === 'try-export-xlsx') {
+      void exportTryExcel();
       return;
     }
 

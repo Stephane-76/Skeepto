@@ -210,6 +210,9 @@ export const getMenuItems = (
                 { id: 'try-new', label: 'New', onClick: () => onMenuClick('try-new') },
                 { id: 'try-open', label: 'Open…', onClick: () => onMenuClick('try-open') },
                 { id: 'try-download', label: 'Download…', onClick: () => onMenuClick('try-download') },
+                { type: 'separator' },
+                { id: 'try-import-xlsx', label: 'Import Excel…', onClick: () => onMenuClick('try-import-xlsx') },
+                { id: 'try-export-xlsx', label: 'Export Excel…', onClick: () => onMenuClick('try-export-xlsx') },
             ],
         };
         const sheetMenus = buildSpreadsheetMenuItems(

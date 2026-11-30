@@ -27,6 +27,7 @@ import { SkVirtualDiskDb } from './SkVirtualDisk/SkVirtualDiskDb.mjs';
 import { SkSQL } from './Mongo/SkSQL.mjs';
 import { createSkChat } from './Chat/SkChatServer.mjs';
 import { SkAiFastify } from './SkAI/SkAiFastify.mjs';
+import SkTryExcel from './SkTryExcel.mjs';
 import { registerAiSpreadsheetUser } from './SkAI/SkAiMessageBus.mjs';
 
 import fastifyMongodb from '@fastify/mongodb'
@@ -465,6 +466,7 @@ fastify.register(SkVirtualDiskDb);
 fastify.register(SkSQL);  
 fastify.register(SkSpFastify);
 fastify.register(SkAiFastify);
+fastify.register(SkTryExcel);
 
 // add hook to capture routes at the time of registration
 fastify.addHook('onRoute', (routeOptions) => {
