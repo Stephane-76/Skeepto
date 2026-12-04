@@ -9,6 +9,7 @@
 import { fork } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { excelJobError } from './SkExcelJobError.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CHILD_ENTRY = path.join(__dirname, 'SkExcelChildEntry.mjs');
@@ -80,7 +81,7 @@ export class SkExcelChildPool {
     wHandle.jobCount += 1;
 
     if (msg.ok) wJob.resolve({ ok: true, rc: msg.rc });
-    else wJob.reject(Object.assign(new Error(msg.error || `SkExcel child job failed (rc=${msg.rc})`), { rc: msg.rc }));
+    else wJob.reject(Object.assign(new Error(msg.error || excelJobError(wJob.type, msg.rc)), { rc: msg.rc }));
 
     const wMustRecycle = msg.fatal || wHandle.recycleAfter
       || wHandle.jobCount >= this._opt.maxJobsPerWorker;

@@ -169,6 +169,8 @@ class SkTabs extends SkComponent {
               activeTab={activeTab}
               key={label}
               label={label}
+              tabColor={child.props.tabColor}
+              tabColorFg={child.props.tabColorFg}
               onClick={onClickTabItem}
               onDoubleClick={onDoubleClickTabItem}
               onTabMenuClick={onTabMenuClick}

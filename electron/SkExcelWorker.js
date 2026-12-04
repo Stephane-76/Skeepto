@@ -34,29 +34,48 @@ globalThis.__skExcelProgress = (pct) => {
     const job = workerData.job || {};
     let result;
 
+    const plain = (type, rc) => {
+      if (rc === 2) {
+        return type === 'export'
+          ? 'The workbook to export was not found.'
+          : 'The Excel file was not found.';
+      }
+      if (type === 'export') return 'This workbook could not be saved as an Excel file.';
+      return 'This Excel file could not be read. It may be damaged or not a real .xlsx file.';
+    };
+
     if (job.type === 'import') {
       if (!job.xlsxPath || !existsSync(job.xlsxPath)) {
-        result = { ok: false, rc: 2, error: `xlsx not found: ${job.xlsxPath}` };
+        result = { ok: false, rc: 2, error: plain('import', 2) };
       } else {
         const convert = mod.cwrap('skexcel_convert', 'number', ['string', 'string']);
         const rc = convert(job.uri || '', job.xlsxPath);
-        result = { ok: rc === 0, rc };
+        result = rc === 0 ? { ok: true, rc } : { ok: false, rc, error: plain('import', rc) };
       }
     } else if (job.type === 'export') {
       if (!job.skerPath || !existsSync(job.skerPath)) {
-        result = { ok: false, rc: 2, error: `sker not found: ${job.skerPath}` };
+        result = { ok: false, rc: 2, error: plain('export', 2) };
       } else {
         const args = ['/m:sker2xlsx', `/f:${job.skerPath}`];
         if (job.xlsxPath) args.push(`/x:${job.xlsxPath}`);
         const rc = mod.callMain(args) | 0;
-        result = { ok: rc === 0, rc };
+        result = rc === 0 ? { ok: true, rc } : { ok: false, rc, error: plain('export', rc) };
       }
     } else {
-      result = { ok: false, rc: -1, error: `unknown job type: ${job.type}` };
+      result = { ok: false, rc: -1, error: 'Excel conversion failed.' };
     }
 
     parentPort.postMessage(result);
   } catch (wError) {
-    parentPort.postMessage({ ok: false, rc: -2, error: String(wError?.message || wError) });
+    const detail = String(wError?.message || wError);
+    console.error(`SkExcel job threw: ${detail}`);
+    const exporting = (workerData.job || {}).type === 'export';
+    parentPort.postMessage({
+      ok: false,
+      rc: -2,
+      error: exporting
+        ? 'Excel export failed. Please try again.'
+        : 'Excel import failed. Please try again.',
+    });
   }
 })();

@@ -1375,6 +1375,30 @@ class SkSpInterface {
       return window.SkUISpreadSheet.getActiveSheet();
     }
 
+    sheetTabColorsJson() {
+      try {
+        if (typeof window.SkUISpreadSheet?.sheetTabColors !== "function") {
+          return "{}";
+        }
+        return window.SkUISpreadSheet.sheetTabColors() || "{}";
+      } catch (_error) {
+        return "{}";
+      }
+    }
+
+    async setSheetTabColor(sSheet, sHex) {
+      if (!sSheet || this.isSystemSheetName(sSheet)) {
+        return false;
+      }
+      this.setExtraUndo();
+      try {
+        return window.SkUISpreadSheet.setSheetTabColor(sSheet, sHex || "") === true;
+      } catch (error) {
+        console.error("setSheetTabColor:", error);
+        return false;
+      }
+    }
+
     async addSheet(sSheet,sLeft) {
       this.setExtraUndo();
       let wOk=window.SkUISpreadSheet.addSheet(sSheet,sLeft);
@@ -7920,7 +7944,17 @@ class SkSpInterface {
         wPrevList.length !== wList.length ||
         wPrevList.some((name, index) => name !== wList[index]);
       const wActiveChanged = wActive !== wPrevActive;
-      if (!wListChanged && !wActiveChanged) {
+      let wColorsJson = "{}";
+      try {
+        if (typeof window.SkUISpreadSheet?.sheetTabColors === "function") {
+          wColorsJson = window.SkUISpreadSheet.sheetTabColors() || "{}";
+        }
+      } catch (_colorError) {
+        wColorsJson = "{}";
+      }
+      const wColorsChanged =
+        wColorsJson !== (this.m_SkSpSheetTab?.m_SheetTabColorsJson ?? "{}");
+      if (!wListChanged && !wActiveChanged && !wColorsChanged) {
         return false;
       }
       if (this.m_UIView != null && wActive && !this.isSystemSheetName(wActive)) {

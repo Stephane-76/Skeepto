@@ -584,6 +584,34 @@
   flex-shrink: 0;
 }
 
+/* Phone: the formula field's min-width pushes Hide ribbon past the viewport. */
+@media (max-width: 720px) {
+  .SkSpControlPanel {
+    min-width: 0;
+    width: 100%;
+    gap: 2px;
+    padding-right: 4px;
+  }
+
+  .SkSpControlPanel-formula,
+  .SkSpControlPanel-formula > .SkSpInplaceEditStatic {
+    min-width: 0;
+  }
+
+  .SkSpControlPanel-ref {
+    min-width: 40px;
+    padding: 0 4px;
+  }
+
+  .SkSpControlPanel-selection {
+    display: none;
+  }
+
+  .SkSpControlPanel-trailingActions {
+    margin-left: 4px;
+  }
+}
+
 .SkSpControlPanel-ribbonToggle {
   font-size: 11px;
   color: var(--sk-color-tool);
@@ -792,6 +820,62 @@
   font-weight: 600;
 }
 
+.SkSpSheetTab-menuItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.SkSpSheetTab-menuSwatch {
+  width: 10px;
+  height: 10px;
+  flex-shrink: 0;
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25);
+}
+
+.SkSpSheetTab-colorBlock {
+  padding: 2px 8px 6px;
+}
+
+.SkSpSheetTab-colorRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.SkSpSheetTab-colorNone,
+.SkSpSheetTab-colorSwatch {
+  box-sizing: border-box;
+  padding: 0;
+  border: 1px solid rgba(0, 0, 0, 0.28);
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.SkSpSheetTab-colorNone {
+  height: 18px;
+  padding: 0 6px;
+  font: inherit;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--sk-color-tool, #222);
+  background: var(--sk-color-background, #fff);
+}
+
+.SkSpSheetTab-colorSwatch {
+  width: 18px;
+  height: 18px;
+}
+
+.SkSpSheetTab-colorNone:hover,
+.SkSpSheetTab-colorSwatch:hover {
+  outline: 2px solid rgba(0, 120, 212, 0.55);
+  outline-offset: 1px;
+}
+
 .SkSpSheetTab-scroll .SkTab-list-item:hover:not(.SkTab-list-active) {
   color: var(--sk-color-tool);
   background-color: var(--sk-tab-hover-bg, rgba(255, 255, 255, 0.06));
@@ -865,6 +949,36 @@
   border: 1px solid rgba(0, 120, 212, 0.45);
   border-bottom: 2px solid rgba(0, 120, 212, 0.28);
   opacity: 0.88;
+}
+
+/* Colored sheet tabs. Kept after the default tab rules so the fill wins. */
+.SkSpSheetTab-scroll .SkTab-list-item.SkTab-list-item--colored:not(.SkTab-list-item--dragging) {
+  background-color: color-mix(in srgb, var(--sk-sheet-tab-color) 78%, var(--sk-tab-strip-bg, #f3f3f3));
+  color: var(--sk-sheet-tab-fg, #1b1b1b);
+  border-color: transparent;
+}
+
+.SkSpSheetTab-scroll .SkTab-list-item.SkTab-list-item--colored:hover:not(.SkTab-list-active):not(.SkTab-list-item--dragging) {
+  background-color: var(--sk-sheet-tab-color);
+  color: var(--sk-sheet-tab-fg, #1b1b1b);
+}
+
+.SkSpSheetTab-scroll .SkTab-list-item.SkTab-list-item--colored.SkTab-list-active:not(.SkTab-list-item--dragging) {
+  background-color: var(--sk-sheet-tab-color);
+  color: var(--sk-sheet-tab-fg, #1b1b1b);
+  border-color: var(--sk-sheet-tab-color);
+  border-bottom-color: var(--sk-sheet-tab-color);
+}
+
+.SkSpSheetTab-scroll .SkTab-list-item.SkTab-list-item--colored.SkTab-list-active::before {
+  background: color-mix(in srgb, var(--sk-sheet-tab-color) 62%, black);
+}
+
+.SkSpSheetTab-dragClone.SkTab-list-item.SkTab-list-item--colored,
+.SkSpSheetTab-dragClone.SkTab-list-item.SkTab-list-item--colored.SkTab-list-active {
+  background-color: var(--sk-sheet-tab-color);
+  color: var(--sk-sheet-tab-fg, #1b1b1b);
+  border-color: var(--sk-sheet-tab-color);
 }
 
 .SkSpSheetTab-dragClone .SkTab-list-label {
@@ -973,6 +1087,23 @@
   gap: 6px;
   margin-left: auto;
   padding-left: 4px;
+}
+
+/* Phone: the zoom control and language select are flex-shrink:0 and eat the
+   whole strip, leaving the sheet names at width 0. Give the tabs their own row. */
+@media (max-width: 720px) {
+  .SkSpSheetTab {
+    flex-wrap: wrap;
+    row-gap: 0;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  .SkSpSheetTab-strip {
+    order: -1;
+    flex: 1 0 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
 }
 
 .SkSpSheetTab-langSelect {

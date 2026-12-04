@@ -9,6 +9,11 @@ export const SPREADSHEET_LANGS = [
 ];
 
 const STORAGE_KEY = 'skeeptoLang';
+// Used when the user has not chosen a language yet.
+const DEFAULT_SPREADSHEET_LANG = 'us';
+// Bumped when the product default changes, so a language saved by the old
+// default (French on first visit to www.skeema.fr/try) moves to US once.
+const DEFAULT_MARKER = 'skeeptoLangDefault';
 const LEGACY_LOCAL_KEYS = ['skSpreadsheetLang'];
 const LEGACY_SESSION_KEYS = ['skSpreadsheetLang', 'skeeptoLang'];
 const LANG_IDS = new Set(SPREADSHEET_LANGS.map((item) => item.id));
@@ -63,8 +68,23 @@ export function normalizeSpreadsheetLang(lang) {
   return LANG_IDS.has(normalized) ? normalized : null;
 }
 
+function adoptDefaultLang(stored) {
+  if (typeof localStorage === 'undefined') {
+    return stored || DEFAULT_SPREADSHEET_LANG;
+  }
+  if (localStorage.getItem(DEFAULT_MARKER) === DEFAULT_SPREADSHEET_LANG) {
+    return stored || DEFAULT_SPREADSHEET_LANG;
+  }
+  localStorage.setItem(DEFAULT_MARKER, DEFAULT_SPREADSHEET_LANG);
+  if (!stored || stored === 'fr') {
+    localStorage.setItem(STORAGE_KEY, DEFAULT_SPREADSHEET_LANG);
+    return DEFAULT_SPREADSHEET_LANG;
+  }
+  return stored;
+}
+
 export function getSpreadsheetLang() {
-  return readStoredLang() || 'fr';
+  return adoptDefaultLang(readStoredLang());
 }
 
 export function setSpreadsheetLang(lang) {

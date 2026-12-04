@@ -67,6 +67,17 @@ await fastify.register(compress, {
 // STATIC_ROOT can be provided via environment; fallback to ../../build if exists
 const DEFAULT_BUILD = path.resolve(__dirname, '../../build');
 const STATIC_ROOT = process.env.STATIC_ROOT || (fs.existsSync(DEFAULT_BUILD) ? DEFAULT_BUILD : undefined);
+
+// Demo workbook for /try. Read from excel/example.sker so that file stays the source.
+fastify.get('/excel/example.sker', async (_request, reply) => {
+  const filePath = path.resolve(__dirname, '../../excel/example.sker');
+  if (!fs.existsSync(filePath)) {
+    return reply.status(404).send({ error: 'Example workbook not found.' });
+  }
+  reply.type('application/json; charset=utf-8');
+  return reply.send(fs.createReadStream(filePath));
+});
+
 if (STATIC_ROOT) {
   // Serve WASM source maps with correct Content-Type for Chrome debug
   // Register route for .wasm.map files BEFORE static handler (so it takes priority)
@@ -79,7 +90,7 @@ if (STATIC_ROOT) {
     }
     return reply.status(404).send({ error: 'Source map not found' });
   });
-  
+
   fastify.register(fastifyStatic, {
     root: STATIC_ROOT,
   });

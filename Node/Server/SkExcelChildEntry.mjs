@@ -6,6 +6,7 @@
 // here cannot take down the server process.
 import { createRequire } from 'node:module';
 import { existsSync } from 'node:fs';
+import { excelJobError } from './SkExcelJobError.mjs';
 
 const require = createRequire(import.meta.url);
 
@@ -21,22 +22,29 @@ const mod = await createSkExcel({
 
 const convertImport = mod.cwrap('skexcel_convert', 'number', ['string', 'string']);
 
+function failed(type, rc, detail) {
+  if (detail) console.error(`SkExcel ${type} failed (rc=${rc}): ${detail}`);
+  return { ok: false, rc, error: excelJobError(type, rc) };
+}
+
 function handleImport({ xlsxPath, uri }) {
   if (!xlsxPath || !existsSync(xlsxPath)) {
-    return { ok: false, rc: 2, error: `xlsx not found: ${xlsxPath}` };
+    return failed('import', 2, xlsxPath || '(empty path)');
   }
   const rc = convertImport(uri || '', xlsxPath);
-  return { ok: rc === 0, rc };
+  if (rc === 0) return { ok: true, rc };
+  return failed('import', rc, xlsxPath);
 }
 
 function handleExport({ skerPath, xlsxPath }) {
   if (!skerPath || !existsSync(skerPath)) {
-    return { ok: false, rc: 2, error: `sker not found: ${skerPath}` };
+    return failed('export', 2, skerPath || '(empty path)');
   }
   const args = ['/m:sker2xlsx', `/f:${skerPath}`];
   if (xlsxPath) args.push(`/x:${xlsxPath}`);
   const rc = mod.callMain(args) | 0;
-  return { ok: rc === 0, rc };
+  if (rc === 0) return { ok: true, rc };
+  return failed('export', rc, skerPath);
 }
 
 process.on('message', (msg) => {
@@ -48,7 +56,9 @@ process.on('message', (msg) => {
     else if (type === 'ping') result = { ok: true, rc: 0 };
     else result = { ok: false, rc: -1, error: `unknown job type: ${type}` };
   } catch (wError) {
-    result = { ok: false, rc: -2, error: String(wError?.message || wError), fatal: true };
+    const detail = String(wError?.message || wError);
+    console.error(`SkExcel ${type || 'job'} threw: ${detail}`);
+    result = { ok: false, rc: -2, error: excelJobError(type, -2), fatal: true };
   }
   process.send({ id, ...result });
 });

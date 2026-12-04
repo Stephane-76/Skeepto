@@ -17,6 +17,8 @@ class SkTab extends SkComponent {
     onInlineRenameCommit: PropTypes.func,
     onInlineRenameCancel: PropTypes.func,
     title: PropTypes.string,
+    tabColor: PropTypes.string,
+    tabColorFg: PropTypes.string,
   };
 
   constructor(props) {
@@ -143,6 +145,8 @@ class SkTab extends SkComponent {
         tabDragging,
         onTabMenuClick,
         inlineRenameValue,
+        tabColor,
+        tabColorFg,
       },
     } = this;
 
@@ -151,6 +155,9 @@ class SkTab extends SkComponent {
 
     if (activeTab === label) {
       className += " SkTab-list-active";
+    }
+    if (tabColor) {
+      className += " SkTab-list-item--colored";
     }
     if (tabDragging === label) {
       className += " SkTab-list-item--dragging";
@@ -162,10 +169,16 @@ class SkTab extends SkComponent {
       className += " SkTab-list-item--withMenu";
     }
 
+    const wStyle = { ...(this.props.style || {}) };
+    if (tabColor) {
+      wStyle["--sk-sheet-tab-color"] = tabColor;
+      wStyle["--sk-sheet-tab-fg"] = tabColorFg || "#1b1b1b";
+    }
+
     return (
       <div
         className={className}
-        style={this.props.style}
+        style={wStyle}
         data-sheet-name={label}
         onClick={onClick}
         onDoubleClick={this.onDoubleClick}

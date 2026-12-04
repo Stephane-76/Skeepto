@@ -13,6 +13,7 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { createRequire } from 'node:module';
 import { existsSync } from 'node:fs';
+import { excelJobError } from './SkExcelJobError.mjs';
 
 const require = createRequire(import.meta.url);
 
@@ -32,23 +33,30 @@ const mod = await createSkExcel({
 
 const convertImport = mod.cwrap('skexcel_convert', 'number', ['string', 'string']);
 
+function failed(type, rc, detail) {
+  if (detail) console.error(`SkExcel ${type} failed (rc=${rc}): ${detail}`);
+  return { ok: false, rc, error: excelJobError(type, rc) };
+}
+
 function handleImport({ xlsxPath, uri }) {
   if (!xlsxPath || !existsSync(xlsxPath)) {
-    return { ok: false, rc: 2, error: `xlsx not found: ${xlsxPath}` };
+    return failed('import', 2, xlsxPath || '(empty path)');
   }
   const rc = convertImport(uri || '', xlsxPath);
-  return { ok: rc === 0, rc };
+  if (rc === 0) return { ok: true, rc };
+  return failed('import', rc, xlsxPath);
 }
 
 function handleExport({ skerPath, xlsxPath }) {
   if (!skerPath || !existsSync(skerPath)) {
-    return { ok: false, rc: 2, error: `sker not found: ${skerPath}` };
+    return failed('export', 2, skerPath || '(empty path)');
   }
   // callMain runs main(); for sker2xlsx it converts and tears down the singletons on return.
   const args = ['/m:sker2xlsx', `/f:${skerPath}`];
   if (xlsxPath) args.push(`/x:${xlsxPath}`);
   const rc = mod.callMain(args) | 0;
-  return { ok: rc === 0, rc };
+  if (rc === 0) return { ok: true, rc };
+  return failed('export', rc, skerPath);
 }
 
 parentPort.on('message', (msg) => {
@@ -67,7 +75,9 @@ parentPort.on('message', (msg) => {
   } catch (wError) {
     // A thrown exception here means the module may be in an undefined state: report and let the
     // pool recycle this worker rather than risk a poisoned instance.
-    result = { ok: false, rc: -2, error: String(wError?.message || wError), fatal: true };
+    const detail = String(wError?.message || wError);
+    console.error(`SkExcel ${type || 'job'} threw: ${detail}`);
+    result = { ok: false, rc: -2, error: excelJobError(type, -2), fatal: true };
   }
   parentPort.postMessage({ id, ...result });
 });

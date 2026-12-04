@@ -12,6 +12,7 @@
 import { Worker } from 'node:worker_threads';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { excelJobError } from './SkExcelJobError.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WORKER_PATH = path.join(__dirname, 'SkExcelWasmWorker.mjs');
@@ -68,7 +69,7 @@ export class SkExcelWasmPool {
     wHandle.jobCount += 1;
 
     if (msg.ok) wJob.resolve({ ok: true, rc: msg.rc });
-    else wJob.reject(Object.assign(new Error(msg.error || `SkExcel wasm job failed (rc=${msg.rc})`), { rc: msg.rc }));
+    else wJob.reject(Object.assign(new Error(msg.error || excelJobError(wJob.type, msg.rc)), { rc: msg.rc }));
 
     // Recycle if: fatal error, hit the job cap, or this was a heavy (large-file) job.
     const wMustRecycle = msg.fatal || wHandle.recycleAfter

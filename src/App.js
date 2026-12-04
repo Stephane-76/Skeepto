@@ -401,7 +401,7 @@ class App extends React.Component {
       void openTryWorkbook();
       return;
     }
-    if (id === 'try-download') {
+    if (id === 'try-save' || id === 'try-download') {
       void downloadTryWorkbook();
       return;
     }

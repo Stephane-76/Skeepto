@@ -2,7 +2,7 @@
 // Public one-click sheet (www.skeema.fr/try).
 // Same React grid and menus as the app, running entirely in the browser WASM
 // engine. No login, no virtual disk, no MongoDB. Files stay on the visitor's
-// machine: Open reads a .sker, Download writes one. Import Excel and Export
+// machine: Open reads a .sker, Save writes one. Import Excel and Export
 // Excel call the server's SkExcelLib (no account, no virtual disk).
 // =============================================================================
 
@@ -20,6 +20,10 @@ const TRY_STASH = 'skerTryStash';
 // Workbook JSON picked by Open. Kept in memory: sessionStorage is too small
 // for a real .sker, and the collab session must not carry this payload.
 let stagedWorkbookJson = null;
+
+// Served from excel/example.sker (Node) and from public/excel after the React build.
+const TRY_EXAMPLE_URL = '/excel/example.sker';
+const TRY_EXAMPLE_NAME = 'example.sker';
 
 function currentPath() {
   if (typeof window === 'undefined') return '';
@@ -52,6 +56,17 @@ function makeUntitledSession() {
   };
 }
 
+function makeExampleSession() {
+  return {
+    path: TRY_EXAMPLE_NAME,
+    name: TRY_EXAMPLE_NAME,
+    canWrite: true,
+    isNew: false,
+    local: true,
+    example: true,
+  };
+}
+
 function stashCollabSession() {
   const current = getSpreadsheetSession();
   if (!current?.path || current.local) return;
@@ -64,10 +79,10 @@ function stashCollabSession() {
 
 function seedTrySession() {
   if (!isTryMode()) return;
+  if (stagedWorkbookJson) return;
   const current = getSpreadsheetSession();
-  if (current?.local) return;
-  stashCollabSession();
-  syncSpreadsheetSession(makeUntitledSession());
+  if (!current?.local) stashCollabSession();
+  syncSpreadsheetSession(makeExampleSession());
 }
 
 function leaveTryMode() {
@@ -94,7 +109,7 @@ function leaveTryMode() {
 }
 
 /**
- * Call once at startup. /try turns the flag on and opens a blank local workbook.
+ * Call once at startup. /try turns the flag on and opens excel/example.sker.
  * /login and /virtualdisk leave the demo and restore the previous collab session.
  */
 export function bootTryMode() {
@@ -142,18 +157,42 @@ function extractWorkbookUri(text) {
   }
 }
 
-function pickFile(accept) {
+// The input must stay in the document until the bytes are read. A detached
+// picker is collected early, and Safari then fails the read with
+// "The I/O read operation failed."
+function pickFileContents(accept, asText) {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = accept;
-    input.onchange = () => resolve(input.files && input.files[0] ? input.files[0] : null);
+    input.style.position = 'fixed';
+    input.style.left = '-9999px';
+    document.body.appendChild(input);
+    const finish = (value) => {
+      input.remove();
+      resolve(value);
+    };
+    input.addEventListener('change', () => {
+      const file = input.files && input.files[0];
+      if (!file) {
+        finish(null);
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => finish({ name: file.name || '', data: reader.result });
+      reader.onerror = () => finish({ name: file.name || '', error: reader.error });
+      if (asText) reader.readAsText(file);
+      else reader.readAsArrayBuffer(file);
+    });
     input.click();
   });
 }
 
-function pickSkerFile() {
-  return pickFile('.sker,application/json');
+// Keep in step with Node/Server/SkTryExcel.mjs (SKEXCEL_TRY_MAX_BYTES, default 8 MB).
+const TRY_MAX_BYTES = 8 * 1024 * 1024;
+
+function tryTooLargeMessage() {
+  return 'This file is too large for the trial. use electron';
 }
 
 function setBusy(text) {
@@ -185,16 +224,14 @@ async function readError(response) {
 }
 
 export async function openTryWorkbook() {
-  const file = await pickSkerFile();
+  const file = await pickFileContents('.sker,application/json', true);
   if (!file) return;
-  let text = '';
-  try {
-    text = await file.text();
-  } catch (error) {
-    console.error('[try] read failed', error);
-    showError('Could not read this file.');
+  if (file.error || typeof file.data !== 'string') {
+    console.error('[try] read failed', file.error);
+    showError('Could not read this file. If it is in iCloud, download it first.');
     return;
   }
+  const text = file.data;
   const uri = extractWorkbookUri(text);
   if (!uri) {
     showError('This file is not a Skeepto workbook (.sker).');
@@ -210,6 +247,19 @@ export async function openTryWorkbook() {
     local: true,
   });
   requestSessionLoad();
+}
+
+/** Bundled demo workbook. Returns the .sker JSON text. */
+export async function fetchTryExampleWorkbook() {
+  const response = await fetch(TRY_EXAMPLE_URL, { cache: 'no-cache' });
+  if (!response.ok) {
+    throw new Error('Example workbook was not found.');
+  }
+  const text = await response.text();
+  if (!extractWorkbookUri(text)) {
+    throw new Error('Example workbook is not a Skeepto file.');
+  }
+  return text;
 }
 
 /** JSON staged by Open, or null. Consumed once so a later New does not reload it. */
@@ -243,8 +293,20 @@ export async function downloadTryWorkbook() {
 
 /** Import an .xlsx through SkExcelLib and open the resulting workbook. */
 export async function importTryExcel() {
-  const file = await pickFile('.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  const file = await pickFileContents(
+    '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    false,
+  );
   if (!file) return;
+  if (file.error || !(file.data instanceof ArrayBuffer)) {
+    console.error('[try] excel read failed', file.error);
+    showError('Could not read this Excel file. If it is in iCloud, download it first.');
+    return;
+  }
+  if (file.data.byteLength > TRY_MAX_BYTES) {
+    showError(tryTooLargeMessage());
+    return;
+  }
   setBusy('Importing Excel…');
   try {
     const response = await fetch('/api/try/import-xlsx', {
@@ -253,7 +315,7 @@ export async function importTryExcel() {
         'Content-Type': 'application/octet-stream',
         'X-Filename': encodeURIComponent(file.name || 'workbook.xlsx'),
       },
-      body: await file.arrayBuffer(),
+      body: file.data,
     });
     if (!response.ok) {
       showError((await readError(response)) || 'Excel import failed.');
@@ -296,6 +358,10 @@ export async function exportTryExcel() {
     const json = uri ? ui.writeJson(uri) : '';
     if (typeof json !== 'string' || json.length === 0) {
       showError('Nothing to export yet.');
+      return;
+    }
+    if (new TextEncoder().encode(json).byteLength > TRY_MAX_BYTES) {
+      showError(tryTooLargeMessage());
       return;
     }
     const session = getSpreadsheetSession();

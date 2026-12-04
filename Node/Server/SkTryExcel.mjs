@@ -10,6 +10,19 @@ import fs from 'fs/promises';
 import { existsSync } from 'fs';
 import { getSkExcelChildPool } from './SkExcelChildPool.mjs';
 
+// Public trial only. A larger workbook stays on the virtual disk and in Electron.
+// Override with SKEXCEL_TRY_MAX_BYTES (bytes). Default: 8 MB.
+const TRY_MAX_BYTES = positiveInt(process.env.SKEXCEL_TRY_MAX_BYTES, 8 * 1024 * 1024);
+
+function positiveInt(value, fallback) {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
+}
+
+function tryTooLargeMessage() {
+  return 'This file is too large for the trial. use electron';
+}
+
 function fileBase(header, fallback) {
   let name = fallback;
   if (typeof header === 'string' && header.length > 0) {
@@ -38,22 +51,44 @@ async function withTempDir(fn) {
 }
 
 export default async function SkTryExcel(fastify) {
+  const parserOpts = { bodyLimit: TRY_MAX_BYTES };
   fastify.addContentTypeParser(
     'application/octet-stream',
-    { parseAs: 'buffer' },
+    { parseAs: 'buffer', ...parserOpts },
     (_request, body, done) => done(null, body),
   );
   fastify.addContentTypeParser(
     'text/plain',
-    { parseAs: 'string' },
+    { parseAs: 'string', ...parserOpts },
     (_request, body, done) => done(null, body),
   );
 
+  // Stop reading once the declared size is already over the trial cap.
+  fastify.addHook('onRequest', async (request, reply) => {
+    const len = Number(request.headers['content-length']);
+    if (Number.isFinite(len) && len > TRY_MAX_BYTES) {
+      return reply.code(413).send({ error: tryTooLargeMessage() });
+    }
+  });
+
+  fastify.setErrorHandler((error, request, reply) => {
+    if (error.statusCode === 413 || error.code === 'FST_ERR_CTP_BODY_TOO_LARGE') {
+      return reply.code(413).send({ error: tryTooLargeMessage() });
+    }
+    request.log.error(error);
+    return reply.code(error.statusCode || 500).send({ error: 'Excel conversion failed.' });
+  });
+
+  const routeOpts = { bodyLimit: TRY_MAX_BYTES };
+
   // .xlsx bytes in, .sker JSON out.
-  fastify.post('/api/try/import-xlsx', async (request, reply) => {
+  fastify.post('/api/try/import-xlsx', routeOpts, async (request, reply) => {
     const buf = request.body;
     if (!Buffer.isBuffer(buf) || buf.length < 4) {
       return reply.code(400).send({ error: 'Expected an .xlsx file.' });
+    }
+    if (buf.length > TRY_MAX_BYTES) {
+      return reply.code(413).send({ error: tryTooLargeMessage() });
     }
     const base = stem(fileBase(request.headers['x-filename'], 'workbook.xlsx'));
     try {
@@ -79,10 +114,13 @@ export default async function SkTryExcel(fastify) {
   });
 
   // .sker JSON in, .xlsx bytes out.
-  fastify.post('/api/try/export-xlsx', async (request, reply) => {
+  fastify.post('/api/try/export-xlsx', routeOpts, async (request, reply) => {
     const sker = typeof request.body === 'string' ? request.body : '';
     if (sker.length < 2) {
       return reply.code(400).send({ error: 'Expected a workbook.' });
+    }
+    if (Buffer.byteLength(sker) > TRY_MAX_BYTES) {
+      return reply.code(413).send({ error: tryTooLargeMessage() });
     }
     const base = stem(fileBase(request.headers['x-filename'], 'workbook.sker'));
     try {

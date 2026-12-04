@@ -27,7 +27,7 @@ import {
 import { applySpreadsheetLang, getSpreadsheetLang } from './SkeeptoLang.js';
 import { fetchWorkbookJsonAndOpenOnServer } from './SkeeptoServerApi.js';
 import { isDesktop, getDesktopBridge } from '../desktop/SkDesktopMode.js';
-import { isTryMode, takeStagedTryWorkbook } from '../SkTryMode.js';
+import { fetchTryExampleWorkbook, isTryMode, takeStagedTryWorkbook } from '../SkTryMode.js';
 import { rememberWorkbookDiskPath } from '../desktop/SkDesktopBridge.js';
 import { debugFormatOnServer } from './SkDebugFormatServer.js';
 import { loadFormatCatalog, applyNumberFormatByIndex } from './SkNumberFormatMenu.js';
@@ -675,6 +675,10 @@ class SkSpreadSheet extends SkComponent {
         console.log("WASM already loaded, calling ready() from componentDidMount");
         await this.ready();
       }
+      // Locale before the workbook loads, so formulas are parsed in that language.
+      if (window.SkUISpreadSheet) {
+        await applySpreadsheetLang(this.m_SpInterface, getSpreadsheetLang(), { reload: false });
+      }
       // Initialize UI View
       this.m_SpInterface.m_UIView={
         toprow: 1,
@@ -891,8 +895,7 @@ class SkSpreadSheet extends SkComponent {
     }
   }
 
-  // Public /try: create a blank workbook, or read a .sker the visitor picked.
-  // Never calls the server.
+  // Public /try: open excel/example.sker, a blank workbook (New), or a .sker the visitor picked.
   async loadTryWorkbook() {
     let wFileData = getSpreadsheetSession();
     if (!wFileData?.path || !this.m_SpInterface) {
@@ -905,9 +908,13 @@ class SkSpreadSheet extends SkComponent {
       await this.dropLoadedWorkbooks();
 
       const wStaged = takeStagedTryWorkbook();
-      if (wFileData.isNew || !wStaged) {
+      let wSource = wStaged;
+      if (!wSource && wFileData.example) {
+        wSource = await fetchTryExampleWorkbook();
+      }
+      if (!wSource) {
         if (!wFileData.isNew) {
-          // Refresh dropped the in-memory file. Start blank instead of asking Mongo.
+          // Refresh dropped an opened file. Start blank instead of asking Mongo.
           wFileData = {
             path: `untitled://${Date.now()}.sker`,
             name: 'Untitled.sker',
@@ -919,7 +926,7 @@ class SkSpreadSheet extends SkComponent {
         }
         await this.m_SpInterface.newWorkBook(wFileData.path);
       } else {
-        const wJson = this.normalizeWorkbookJsonStringForWasm(wStaged);
+        const wJson = this.normalizeWorkbookJsonStringForWasm(wSource);
         const wEngineUri = this.extractWorkbookUri(wJson) || wFileData.path;
         await this.m_SpInterface.loadWorkBook(wEngineUri, wJson);
       }
@@ -941,7 +948,7 @@ class SkSpreadSheet extends SkComponent {
       await this.loadDesktopWorkbook();
       return;
     }
-    // Public /try sheet: blank workbook or a .sker the visitor just opened.
+    // Public /try sheet: example workbook, or a .sker the visitor just opened.
     if (isTryMode()) {
       await this.loadTryWorkbook();
       return;
@@ -1144,8 +1151,20 @@ class SkSpreadSheet extends SkComponent {
 
   closeRightPanel = () => {
     if (this.state.rightPanelWidth === 0) return;
-    this.setState({ rightPanelWidth: 0 });
-    this.m_SpInterface.reloadView();
+    // setState applies width:0 on the next commit. reloadView reads the canvas
+    // client size, so it must run after flex layout has given that width back
+    // to the grid — otherwise JsonView keeps the columns from the narrow pane.
+    this.setState({ rightPanelWidth: 0 }, () => {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          const wIface = this.m_SpInterface;
+          if (!wIface || wIface.isSpreadsheetDisposed?.()) return;
+          wIface.reloadView();
+          wIface.m_SkSpTopPanel?.invalidate?.();
+          wIface.m_SkSpGridCanvas?.invalidate?.();
+        });
+      });
+    });
   };
 
   closeAboutModal = () => {

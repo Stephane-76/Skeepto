@@ -209,7 +209,7 @@ export const getMenuItems = (
             items: [
                 { id: 'try-new', label: 'New', onClick: () => onMenuClick('try-new') },
                 { id: 'try-open', label: 'Open…', onClick: () => onMenuClick('try-open') },
-                { id: 'try-download', label: 'Download…', onClick: () => onMenuClick('try-download') },
+                { id: 'try-save', label: 'Save', onClick: () => onMenuClick('try-save') },
                 { type: 'separator' },
                 { id: 'try-import-xlsx', label: 'Import Excel…', onClick: () => onMenuClick('try-import-xlsx') },
                 { id: 'try-export-xlsx', label: 'Export Excel…', onClick: () => onMenuClick('try-export-xlsx') },

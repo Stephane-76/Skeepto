@@ -24,6 +24,35 @@ import {
 import { loadFormatCatalog } from "./SkNumberFormatMenu.js";
 import SkSpZoomControl from "./SkSpZoomControl.js";
 
+// Excel-like sheet tab palette (#RRGGBB). Empty string clears the color.
+const SHEET_TAB_PALETTE = [
+  "#C00000",
+  "#FF6600",
+  "#FFC000",
+  "#92D050",
+  "#00B050",
+  "#00B0F0",
+  "#0070C0",
+  "#7030A0",
+];
+
+// AARRGGBB integer from the engine -> css color and a readable label color.
+function sheetTabPaint(sArgb) {
+  const wNum = Number(sArgb) >>> 0;
+  if (!wNum) {
+    return null;
+  }
+  const wRed = (wNum >>> 16) & 255;
+  const wGreen = (wNum >>> 8) & 255;
+  const wBlue = wNum & 255;
+  const wLum = (0.2126 * wRed + 0.7152 * wGreen + 0.0722 * wBlue) / 255;
+  const wByte = (n) => n.toString(16).padStart(2, "0");
+  return {
+    hex: `#${wByte(wRed)}${wByte(wGreen)}${wByte(wBlue)}`,
+    fg: wLum > 0.62 ? "#1b1b1b" : "#ffffff",
+  };
+}
+
 /** Next default sheet name: Sheet1, Sheet2, … — first index not already used (case-insensitive). */
 function suggestNewSheetName(existingSheets) {
   const wNames = (Array.isArray(existingSheets) ? existingSheets : []).filter(
@@ -67,6 +96,8 @@ class SkSpSheetTab extends SkComponent {
     this.m_TabComponent=null;
     this.m_Sheets=["Sheet1"];
     this.m_Sheet="Sheet1";
+    this.m_SheetTabColors = {};
+    this.m_SheetTabColorsJson = "{}";
   }
 
   componentDidMount() {
@@ -128,9 +159,22 @@ class SkSpSheetTab extends SkComponent {
     requestAnimationFrame(() => this.updateTabStripScrollState());
   };
   
+  sheetTabPaintFor(sSheet) {
+    const wArgb = this.m_SheetTabColors?.[sSheet];
+    return sheetTabPaint(wArgb);
+  }
+
   async invalidate() {
     // Relaunch render()
     this.m_Sheets=await this.m_SpInterface.loadSheetList();
+    const wRaw = this.m_SpInterface.sheetTabColorsJson?.() ?? "{}";
+    this.m_SheetTabColorsJson = wRaw;
+    try {
+      const wParsed = JSON.parse(wRaw);
+      this.m_SheetTabColors = wParsed && typeof wParsed === "object" ? wParsed : {};
+    } catch (_error) {
+      this.m_SheetTabColors = {};
+    }
     this.setState({ invalidate : !this.state.invalidate });
   }
 
@@ -594,6 +638,27 @@ class SkSpSheetTab extends SkComponent {
     await this.invalidate();
   };
 
+  // The sheet menu closes on any window mousedown that is not stopped.
+  // Apply the color here, same as SkMenuElement, so the click is not lost.
+  onTabColorMouseDown = (event, sHex) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const wSheet = this.state.contextSheetName;
+    void this.applyTabColor(sHex, wSheet);
+  };
+
+  applyTabColor = async (sHex, sSheet) => {
+    const wSheet = sSheet || this.state.contextSheetName;
+    if (!wSheet) {
+      return;
+    }
+    const wOk = await this.m_SpInterface.setSheetTabColor(wSheet, sHex);
+    this.closeTabContextMenu();
+    if (wOk) {
+      await this.invalidate();
+    }
+  };
+
   renderSheetListMenu() {
     return (
       <SkMenuPopUp
@@ -602,18 +667,29 @@ class SkSpSheetTab extends SkComponent {
         onClose={this.closeSheetListMenu}
       >
         <div className="SkMenuHeader">All sheets</div>
-        {this.m_Sheets.map((wSheet) => (
+        {this.m_Sheets.map((wSheet) => {
+          const wPaint = this.sheetTabPaintFor(wSheet);
+          return (
           <SkMenuElement
             key={wSheet}
             id={wSheet}
             onSelect={this.selectSheetFromList}
             title={wSheet}
           >
-            <span className={wSheet === this.m_Sheet ? "SkSpSheetTab-menuActive" : ""}>
-              {wSheet}
+            <span className="SkSpSheetTab-menuItem">
+              {wPaint ? (
+                <span
+                  className="SkSpSheetTab-menuSwatch"
+                  style={{ backgroundColor: wPaint.hex }}
+                />
+              ) : null}
+              <span className={wSheet === this.m_Sheet ? "SkSpSheetTab-menuActive" : ""}>
+                {wSheet}
+              </span>
             </span>
           </SkMenuElement>
-        ))}
+          );
+        })}
       </SkMenuPopUp>
     );
   }
@@ -651,6 +727,30 @@ class SkSpSheetTab extends SkComponent {
         ) : (
           wDisabledItem("Delete")
         )}
+        <div className="SkMenuWindow-separator" />
+        <div className="SkSpSheetTab-colorBlock">
+          <div className="SkMenuHeader">Tab color</div>
+          <div className="SkSpSheetTab-colorRow">
+            <button
+              type="button"
+              className="SkSpSheetTab-colorNone"
+              title="No color"
+              onMouseDown={(event) => this.onTabColorMouseDown(event, "")}
+            >
+              None
+            </button>
+            {SHEET_TAB_PALETTE.map((wHex) => (
+              <button
+                key={wHex}
+                type="button"
+                className="SkSpSheetTab-colorSwatch"
+                title={wHex}
+                style={{ backgroundColor: wHex }}
+                onMouseDown={(event) => this.onTabColorMouseDown(event, wHex)}
+              />
+            ))}
+          </div>
+        </div>
         <div className="SkMenuWindow-separator" />
         {wCanMoveLeft ? (
           <SkMenuElement id="move-left" onSelect={this.handleContextMoveLeft} title="Move left">
@@ -739,10 +839,13 @@ class SkSpSheetTab extends SkComponent {
         id="uncontrolled-tab-example"
       >
       {(this.state.tabPreviewOrder || this.m_Sheets).map((wChild) => {
+            const wPaint = this.sheetTabPaintFor(wChild);
             return (
               <SkTab
                 key={wChild}
                 label={wChild}
+                tabColor={wPaint?.hex || ""}
+                tabColorFg={wPaint?.fg || ""}
               />
             );
           })}

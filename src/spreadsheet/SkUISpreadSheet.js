@@ -414,6 +414,21 @@ class SkUISpreadSheet {
         return wEngine.SheetsList();
     }
 
+    // JSON object { sheetName: AARRGGBB } for sheets that have a tab color.
+    sheetTabColors() {
+        const wEngine = this._requireEngine('sheetTabColors');
+        if (typeof wEngine.SheetTabColors !== 'function') {
+            return '{}';
+        }
+        return wEngine.SheetTabColors();
+    }
+
+    // sColor is "#RRGGBB", "AARRGGBB", or "" to clear.
+    setSheetTabColor(name, color = '') {
+        const wEngine = this._requireEngine('setSheetTabColor');
+        return wEngine.SetSheetTabColor(name, color ?? '');
+    }
+
     // Cell operations
     value(ref, value, sheet = "") {
         return this._requireEngine('value').Value(ref, value, sheet);
