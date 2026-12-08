@@ -6,6 +6,13 @@ import './SkSpreadSheet.css'
 import { DrawTextWithAlignment, GetFontWeight, drawIconSetsAlignedToCellText, measureIconSetBlockWidthPx, renderConditionalFormattingDataBars, splitCellTextLines, strikeLineYTopBaseline, underlineLineYTopBaseline } from '../utility/SkUtility.js'
 import { applyCanvasFontFromCell, createFontPaintState, fontSizePtFromCell, fontSizeCssPxFromPt } from '../utility/SkFontPool.js'
 import { jsonViewCellDisplayText } from '../utility/jsonViewCellText.js'
+import {
+  cellNumberLayoutItems,
+  isNumberInkCut,
+  layoutNumberRuns,
+  numberFillText,
+  numberOverflowText,
+} from './SkNumberLayout.js'
 
 /** Line step ratio for wrapped strings (inter-line leading; Excel-like ~120%). */
 const WRAPPED_STRING_LINE_STEP_RATIO = 1.22;
@@ -171,8 +178,13 @@ function excelGeneralHorizontalLeft(sCell, isEmptyDisplay) {
     }
     return true;
   }
+  return !cellValueIsNumber(sCell);
+}
+
+/** True for a number or a date value (c_t of 'i', 'd' or 'da'), whatever its format. */
+function cellValueIsNumber(sCell) {
   const t = sCell.c_t;
-  return t !== 'i' && t !== 'd' && t !== 'da';
+  return t === 'i' || t === 'd' || t === 'da';
 }
 
 /** Excel default vertical alignment when f_av is omitted (bottom). */
@@ -1226,11 +1238,15 @@ class SkSpCellCanvas  {
       textWrapOn &&
       needsWordBreak &&
       wTextWidth > wClipRight - wClipLeft;
+    // Excel never wraps a number or a date, even with wrap on: one that does not fit shows
+    // "####". Wrapping "375 360" on its thousands separator would read as two numbers.
+    const wIsNumberCell = !isEmptyDisplay && cellValueIsNumber(sCell);
     const useMultilineLayout =
       wCellText.length > 0 &&
       !wVertical &&
       wRotate === 0 &&
-      (hasManualBreak || (textWrapOn && needsWordBreak) || overflowWrap);
+      (hasManualBreak ||
+        (!wIsNumberCell && ((textWrapOn && needsWordBreak) || overflowWrap)));
 
     if (useMultilineLayout) {
       let wrapVerticalAlign = "bottom";
@@ -1293,6 +1309,54 @@ class SkSpCellCanvas  {
     sContext.clip();
     sContext.strokeStyle='transparent';
     sContext.fillStyle=wColor
+
+    // Layout pieces of an accounting-style number; a unit suffix keeps the single-string path.
+    const wLayoutItems =
+      wUnitWidth === 0 ? cellNumberLayoutItems(sCell, wCellText) : null;
+    const wHorizontalText = !wVertical && wRotate === 0;
+    const wMeasureWidth = (sText) => sContext.measureText(sText).width;
+    // Content box of the text: IconSets own the left gutter whatever the alignment.
+    const wContentLeft =
+      mergeDrawX + hGlyphPad + (wIconCf && wIconBlock > 0 ? wIconBlock : 0);
+    const wContentRight = mergeDrawX + mergeDrawW - hGlyphPad;
+    const wLayout =
+      wLayoutItems && wHorizontalText
+        ? layoutNumberRuns(wLayoutItems, wMeasureWidth, wContentLeft, wContentRight, wAlignment)
+        : null;
+
+    // Excel shows "####" for a number or a date that its column cuts, rather than the
+    // digits that happen to be left ("360" for "375 360"). Spill proxies and merges
+    // sliced by the viewport are skipped: their box is not the whole cell.
+    let wOverflowText = null;
+    if (
+      wIsNumberCell &&
+      wHorizontalText &&
+      !isLeftSpill &&
+      !Object.prototype.hasOwnProperty.call(sCell, "c__r") &&
+      !mergeLayoutOx
+    ) {
+      let wFitLeft = mergeDrawX - wPadLeft;
+      let wFitRight = mergeDrawX + mergeDrawW + wPadRight;
+      // Empty neighbors granted by the engine (clip_l / clip_r) still take the overflow.
+      const wSpillLeft = Object.prototype.hasOwnProperty.call(sCell, "clip_l")
+        ? Number(sCell.clip_l)
+        : NaN;
+      if (Number.isFinite(wSpillLeft) && wSpillLeft < wFitLeft) {
+        // A spill clamped at the pane origin is cut by the scroll, not by a cell.
+        wFitLeft = wSpillLeft <= 0.5 ? null : wSpillLeft;
+      }
+      const wSpillRight = Object.prototype.hasOwnProperty.call(sCell, "clip_r")
+        ? Number(sCell.clip_r)
+        : NaN;
+      if (Number.isFinite(wSpillRight) && wSpillRight > wFitRight) {
+        wFitRight = wSpillRight;
+      }
+      const wInkX = wLayout ? wLayout.x : wTextPosX;
+      const wInkWidth = wLayout ? wLayout.width : wTextWidth;
+      if (isNumberInkCut(wInkX, wInkWidth, wFitLeft, wFitRight)) {
+        wOverflowText = numberOverflowText(wContentRight - wContentLeft, wMeasureWidth);
+      }
+    }
 
     if (wVertical) {
       // Vertical stacked text; alignment codes: 5,8 top ; 7 center ; 6,9 bottom. Excel default: bottom.
@@ -1382,6 +1446,47 @@ class SkSpCellCanvas  {
           wTextWidth, 1);
       }
       sContext.restore();
+      }
+    } else if (wOverflowText !== null) {
+      // The column is too narrow for the number: "#" over the content box, from its left
+      // edge whatever the alignment (Excel fills the cell).
+      sContext.textBaseline = "alphabetic";
+      sContext.fillText(wOverflowText, wContentLeft, wBaselineY);
+      const wOverflowWidth = wMeasureWidth(wOverflowText);
+      if (sCell.hasOwnProperty("f_d_u")) {
+        sContext.fillRect(wContentLeft, wBaselineY + wInk.desc + 1, wOverflowWidth, 1);
+      }
+      if (sCell.hasOwnProperty("f_d_l")) {
+        sContext.fillRect(
+          wContentLeft,
+          wBaselineY + (wInk.desc - wInk.asc) / 2,
+          wOverflowWidth,
+          1
+        );
+      }
+    } else if (wLayout) {
+      // Excel "_x" / "*x" mask (accounting): each piece has its own x, so a sign or a
+      // currency before the fill sits at the left edge and the digits at the right one.
+      sContext.textBaseline = "alphabetic";
+      // The baseline is derived from the ink of the cell text. A lone "-" (zero section)
+      // has a short ink box and would sit higher than the digits of its neighbors.
+      const wDigitInk = alphabeticInkFromMeasure(sContext.measureText("0"), wFontSizeCssPx);
+      const wLayoutAsc = Math.max(wInk.asc, wDigitInk.asc);
+      const wLayoutBaselineY = wInkTopY + wLayoutAsc;
+      if (wLayout.fill) {
+        const wFillText = numberFillText(wLayout.fill.text, wLayout.fill.width, wMeasureWidth);
+        if (wFillText !== "") {
+          sContext.fillText(wFillText, wLayout.fill.x, wLayoutBaselineY);
+        }
+      }
+      for (const wRun of wLayout.runs) {
+        sContext.fillText(wRun.text, wRun.x, wLayoutBaselineY);
+        if (sCell.hasOwnProperty("f_d_u")) {
+          sContext.fillRect(wRun.x, wLayoutBaselineY + wInk.desc + 1, wRun.width, 1);
+        }
+        if (sCell.hasOwnProperty("f_d_l")) {
+          sContext.fillRect(wRun.x, wLayoutBaselineY + (wInk.desc - wLayoutAsc) / 2, wRun.width, 1);
+        }
       }
     } else {
       sContext.textBaseline = "alphabetic";
