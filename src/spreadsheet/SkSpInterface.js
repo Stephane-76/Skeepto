@@ -803,6 +803,26 @@ class SkSpInterface {
       return((this.m_TreeViewLeft>0) || (this.m_TreeViewTop>0));
     }
 
+    /** True when JsonView rows or cols already carry outline children or depth. */
+    viewHasOutline(sView) {
+      const wHas = (sList) => Array.isArray(sList) && sList.some((wItem) =>
+        wItem && (Object.prototype.hasOwnProperty.call(wItem, "c")
+          || (Number(wItem.d) || 0) > 0));
+      return wHas(sView && sView.rows) || wHas(sView && sView.cols);
+    }
+
+    /** Show the outline bands when the loaded sheet already has a tree. */
+    async enableTreeViewIfOutline() {
+      if (this.isTreeView() || !this.viewHasOutline(this.m_UIView)) {
+        return;
+      }
+      this.setTreeViewEnabled(true);
+      await this.reloadView();
+      this.m_SkSpLeftPanel?.invalidate?.();
+      this.m_SkSpTopPanel?.invalidate?.();
+      this.m_SkSpGridCanvas?.invalidate?.();
+    }
+
     // Sync JS-driven colors with CSS custom properties. Call after the
     // document is ready (and again if the theme changes at runtime) so the
     // canvas renderers use the same palette as the HTML UI.
@@ -1230,6 +1250,7 @@ class SkSpInterface {
         console.warn('resetWorkBook: No sheets available or invalid sheet name');
       }
       await this.reloadView();
+      await this.enableTreeViewIfOutline();
       if (this.m_SkSpGridCanvas!==null) {
         this.m_SkSpGridCanvas.ready();
       }
@@ -1353,6 +1374,7 @@ class SkSpInterface {
       this.loadSheetSelection(sSheet);
       this.invalidateSheetExtent();
       await this.reloadView();
+      await this.enableTreeViewIfOutline();
       // CallBack Tab
       if (this.m_SkSpSheetTab) {
         this.m_SkSpSheetTab.SetTab(sSheet);;

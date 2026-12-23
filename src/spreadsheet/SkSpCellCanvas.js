@@ -6,6 +6,7 @@ import './SkSpreadSheet.css'
 import { DrawTextWithAlignment, GetFontWeight, drawIconSetsAlignedToCellText, measureIconSetBlockWidthPx, renderConditionalFormattingDataBars, splitCellTextLines, strikeLineYTopBaseline, underlineLineYTopBaseline } from '../utility/SkUtility.js'
 import { applyCanvasFontFromCell, createFontPaintState, fontSizePtFromCell, fontSizeCssPxFromPt } from '../utility/SkFontPool.js'
 import { jsonViewCellDisplayText } from '../utility/jsonViewCellText.js'
+import { GetRender } from './CellClass/SkCellClass'
 import {
   cellNumberLayoutItems,
   isNumberInkCut,
@@ -181,10 +182,19 @@ function excelGeneralHorizontalLeft(sCell, isEmptyDisplay) {
   return !cellValueIsNumber(sCell);
 }
 
-/** True for a number or a date value (c_t of 'i', 'd' or 'da'), whatever its format. */
+/** True for a number or a date value (c_t of 'i', 'd' or 'da'), whatever its format.
+ *  A class cell stores the calculable scalar on c_v.c, so a numeric fact still
+ *  follows Excel General alignment (right) instead of looking like text. */
 function cellValueIsNumber(sCell) {
   const t = sCell.c_t;
-  return t === 'i' || t === 'd' || t === 'da';
+  if (t === 'i' || t === 'd' || t === 'da') {
+    return true;
+  }
+  if (t === 'c' && sCell.c_v && sCell.c_v.c) {
+    const wCalc = sCell.c_v.c.t;
+    return wCalc === 'i' || wCalc === 'd' || wCalc === 'da';
+  }
+  return false;
 }
 
 /** Excel default vertical alignment when f_av is omitted (bottom). */
@@ -789,11 +799,12 @@ class SkSpCellCanvas  {
  
 
  DrawCell(sContext,sCell) {
-  // Class don't draw (Draw with SkCellClass.js)
-  // f_Value formated string
+  // React class widgets are painted by SkCellClass.js. A class with no
+  // registered renderer (for example XbrlFact) still has a calculable
+  // f_value, so the canvas draws that scalar instead of leaving the cell blank.
   if (sCell.c_t==="c") {
     let wObj=sCell.c_v;
-    if (wObj.hasOwnProperty("co")) {
+    if (wObj && wObj.hasOwnProperty("co") && GetRender(wObj.n) !== undefined) {
       return;
     }
   }

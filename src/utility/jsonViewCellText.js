@@ -53,5 +53,9 @@ export function jsonViewCellDisplayText(cell) {
       return String(cv);
     }
   }
+  // Class cells store the calculable scalar on c_v.c (t + v).
+  if (cell && cell.c_t === 'c' && cell.c_v && cell.c_v.c && cell.c_v.c.v != null && cell.c_v.c.t !== 'n') {
+    return String(cell.c_v.c.v);
+  }
   return '';
 }

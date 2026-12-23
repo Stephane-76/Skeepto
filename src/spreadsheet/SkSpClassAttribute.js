@@ -23,6 +23,44 @@ function visibleAttributeSchema(sClassName, sItems) {
   return sItems.filter((item) => item?.n !== "value");
 }
 
+// Registered widgets expose Code(). Imported classes such as XbrlFact have a
+// model and instance attributes, but no React editor.
+function classEditorCode(sClassName) {
+  const wClass = GetClass(sClassName);
+  if (wClass == null || typeof wClass.Code !== "function") {
+    return "";
+  }
+  return wClass.Code();
+}
+
+// Keep model order, then append instance attributes that the model does not
+// declare (XBRL dimensions added per fact).
+function schemaWithInstanceAttributes(sClassName, sSchema, sInstance) {
+  const wSchema = visibleAttributeSchema(sClassName, sSchema);
+  const wSeen = new Set();
+  for (const wItem of wSchema) {
+    if (wItem?.n) {
+      wSeen.add(wItem.n);
+    }
+  }
+  const wExtra = [];
+  if (Array.isArray(sInstance)) {
+    for (const wAttr of sInstance) {
+      const wName = wAttr?.n;
+      if (!wName || wSeen.has(wName) || wName === "value") {
+        continue;
+      }
+      wSeen.add(wName);
+      wExtra.push({
+        n: wName,
+        l: wName,
+        t: typeof wAttr.t === "string" ? wAttr.t : "s",
+      });
+    }
+  }
+  return wSchema.concat(wExtra);
+}
+
 /** Display hint for attribute value input (value, formula, or grid range). */
 function attributeTypeHint(sTypeCode) {
   switch (sTypeCode) {
@@ -284,8 +322,7 @@ class SkSpClassAttribute extends SkComponent {
         return;
       }
       this.m_Classe = JSON.parse(wJson);
-      const wClass = GetClass(this.m_ClassName);
-      this.m_Code = wClass.Code();
+      this.m_Code = classEditorCode(this.m_ClassName);
       this.setState({ Classe: this.m_Classe });
     } catch (e) {
       console.error('SkSpClassAttribute: componentDidMount', e);
@@ -388,12 +425,7 @@ class SkSpClassAttribute extends SkComponent {
         : sEntry.n) || sEntry.n;
 
     try {
-      const wClass = GetClass(this.m_ClassName);
-      if (wClass == null || typeof wClass.Code !== "function") {
-        this.clearAttributeList();
-        return false;
-      }
-      this.m_Code = wClass.Code();
+      this.m_Code = classEditorCode(this.m_ClassName);
 
       const wJson = await this.getJsonCellClass();
       if (!wJson) {
@@ -403,7 +435,11 @@ class SkSpClassAttribute extends SkComponent {
       this.m_Classe = JSON.parse(wJson);
       const wRawAttrs = wHostCv?.c?.a;
       const wArrayInstance = Array.isArray(wRawAttrs) ? wRawAttrs : [];
-      const wArray = visibleAttributeSchema(this.m_ClassName, this.m_Classe.p);
+      const wArray = schemaWithInstanceAttributes(
+        this.m_ClassName,
+        this.m_Classe.p,
+        wArrayInstance,
+      );
       const wTargetSheet =
         (typeof sEntry.t === "string" && sEntry.t.trim()) || "";
       const wHostSheet =
@@ -587,12 +623,7 @@ class SkSpClassAttribute extends SkComponent {
     try {
       this.m_ClassName = wCell.c_v.n;
       this.m_NameObject = wCell.c_v.c.n;
-      const wClass = GetClass(this.m_ClassName);
-      if (wClass == null || typeof wClass.Code !== "function") {
-        this.clearAttributeList();
-        return false;
-      }
-      this.m_Code = wClass.Code();
+      this.m_Code = classEditorCode(this.m_ClassName);
 
       const wJson = await this.getJsonCellClass();
       if (!wJson) {
@@ -601,7 +632,11 @@ class SkSpClassAttribute extends SkComponent {
       }
       this.m_Classe = JSON.parse(wJson);
       const wArrayInstance = wCell.c_v.c.a || [];
-      const wArray = visibleAttributeSchema(this.m_ClassName, this.m_Classe.p);
+      const wArray = schemaWithInstanceAttributes(
+        this.m_ClassName,
+        this.m_Classe.p,
+        wArrayInstance,
+      );
       const wTargetSheet = wSp.m_UIView?.sheet || "";
       const wHostRef =
         typeof window !== "undefined" && window.SkUISpreadSheet
