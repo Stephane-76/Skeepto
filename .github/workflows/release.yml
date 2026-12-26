@@ -1,11 +1,11 @@
 # Desktop installers (macOS arm64 + Intel, Windows x64, Linux x64).
-# A tag v* builds them and attaches the files to a GitHub Release.
+# A tag v* or V* builds them and attaches the files to a GitHub Release.
 # The README download buttons use those stable file names.
 name: Release
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["v*", "V*"]
   workflow_dispatch:
 
 permissions:
@@ -70,7 +70,7 @@ jobs:
 
   release:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
       contents: write
