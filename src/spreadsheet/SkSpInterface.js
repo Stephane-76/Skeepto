@@ -2270,6 +2270,7 @@ class SkSpInterface {
       // m_UIView; nulling it first would lose the position and snap the view back to A1 (e.g. F9).
       const wPrevTopRow = Number(this.m_UIView?.toprow);
       const wPrevTopCol = Number(this.m_UIView?.topcol);
+      const wPrevSheet = this.m_UIView?.sheet;
       this.m_UIView = null;
       this.m_UIViewFrozen = null;
       this.m_UIViewFrozenCorner = null;
@@ -2277,6 +2278,9 @@ class SkSpInterface {
       if (Number.isFinite(wPrevTopRow) && Number.isFinite(wPrevTopCol)) {
         // Minimal anchor stub so reloadView() re-fetches JsonView at the same scroll origin.
         this.m_UIView = { toprow: wPrevTopRow, topcol: wPrevTopCol, rows: [], cols: [] };
+        if (typeof wPrevSheet === "string" && wPrevSheet !== "") {
+          this.m_UIView.sheet = wPrevSheet;
+        }
       }
       await this.reloadView();
       await new Promise((resolve) => {
@@ -3759,6 +3763,8 @@ class SkSpInterface {
       this.m_ClientWidth = sWidth;
       this.m_ClientHeight = sHeight;
       await this.ensureSheetExtent();
+      // Frozen panes call jsonView() directly; keep WASM on the UI sheet first.
+      await this.ensureWasmActiveSheetMatchesUi();
 
       const { jsonW } = this._jsonViewExtentPx(sWidth, sHeight);
 
@@ -7922,6 +7928,9 @@ class SkSpInterface {
       const wExtra = window.SkUISpreadSheet.getExtraUndo();
       if (wExtra!=="") {
         const wExtraUndo = JSON.parse(wExtra);
+        if (this.m_UIView == null) {
+          this.m_UIView = {};
+        }
         this.m_UIView.sheet=wExtraUndo.sheet;
         this.m_UIView.toprow=wExtraUndo.toprow;   
         this.m_UIView.topcol=wExtraUndo.topcol;
@@ -7932,9 +7941,50 @@ class SkSpInterface {
       }
     }
 
+    /** Sheet stored with the command, or "" when extra undo is missing or a system sheet. */
+    _historySheetFromUi() {
+      const wSheet = this.m_UIView?.sheet;
+      if (typeof wSheet !== "string" || wSheet === "" || this.isSystemSheetName(wSheet)) {
+        return "";
+      }
+      return wSheet;
+    }
+
+    /**
+     * After undo/redo, extra-undo holds the sheet that was active when the command ran.
+     * Tab resync reads WASM ActiveSheet, which local undo does not switch, so restore
+     * the extra-undo sheet before painting JsonView.
+     */
+    async _showHistorySheet(wSheetBefore, wHistorySheet, wHardRefresh) {
+      const wTarget =
+        wHistorySheet && this.m_SheetsList.includes(wHistorySheet)
+          ? wHistorySheet
+          : "";
+      if (wTarget) {
+        if (this.m_UIView == null) {
+          this.m_UIView = { sheet: wTarget, toprow: 1, topcol: 1, rows: [], cols: [] };
+        } else {
+          this.m_UIView.sheet = wTarget;
+        }
+      }
+      if (wTarget && wTarget !== wSheetBefore) {
+        await this.SetUndoActiveSheet(wTarget);
+        return;
+      }
+      await this.ensureWasmActiveSheetMatchesUi();
+      if (wHardRefresh) {
+        await this.reloadViewAfterSpreadsheetMutation();
+      } else {
+        await this.reloadView();
+      }
+    }
+
     // Command ===================================================================
    async SetUndoActiveSheet(sSheet) {
       this.invalidateSheetExtent();
+      if (this.m_UIView != null) {
+        this.m_UIView.sheet = sSheet;
+      }
       window.SkUISpreadSheet.setActiveSheet(sSheet);
       await this.reloadView();
       if (this.m_SkSpSheetTab) {
@@ -8013,12 +8063,9 @@ class SkSpInterface {
         this.invalidateSheetExtent();
       }
       await this.getExtraUndo();
+      const wHistorySheet = this._historySheetFromUi();
       const wTabsChanged = await this._refreshSheetTabsAfterHistory(wSheetsBefore);
-      if (wSheetName!==this.m_UIView.sheet) {
-        await this.SetUndoActiveSheet(this.m_UIView.sheet);
-      } else {
-        await this.reloadView();
-      }
+      await this._showHistorySheet(wSheetName, wHistorySheet, false);
       if (wTabsChanged && this.m_SkSpSheetTab) {
         this.m_SkSpSheetTab.invalidate();
       }
@@ -8037,16 +8084,9 @@ class SkSpInterface {
         this.invalidateSheetExtent();
       }
       await this.getExtraUndo();
+      const wHistorySheet = this._historySheetFromUi();
       const wTabsChanged = await this._refreshSheetTabsAfterHistory(wSheetsBefore);
-      if (wSheetName!==window.SkUISpreadSheet.getActiveSheet()) {
-        await this.SetUndoActiveSheet(window.SkUISpreadSheet.getActiveSheet());
-      } else if (wApplied) {
-        await this.reloadViewAfterSpreadsheetMutation();
-      } else {
-        await this.reloadView();
-        this.scheduleInvalidateSelection();
-        this.invalidateAll();
-      }
+      await this._showHistorySheet(wSheetName, wHistorySheet, wApplied);
       if (wTabsChanged && this.m_SkSpSheetTab) {
         this.m_SkSpSheetTab.invalidate();
       }
