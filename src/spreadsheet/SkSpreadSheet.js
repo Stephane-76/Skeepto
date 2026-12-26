@@ -113,7 +113,12 @@ class SkSpreadSheet extends SkComponent {
       }
       const wFormatMatch = /^format:apply:(\d+)$/.exec(actionId);
       if (wFormatMatch) {
-        await applyNumberFormatByIndex(this.m_SpInterface, parseInt(wFormatMatch[1], 10));
+        const index = parseInt(wFormatMatch[1], 10);
+        if (isNaN(index)) {
+          console.warn('Invalid format index in action:', actionId);
+          return;
+        }
+        await applyNumberFormatByIndex(this.m_SpInterface, index);
         return;
       }
       switch (actionId) {
@@ -1151,6 +1156,20 @@ class SkSpreadSheet extends SkComponent {
 
   closeRightPanel = () => {
     if (this.state.rightPanelWidth === 0) return;
+    // The right panel stays mounted at width 0. An attribute (or other
+    // property) inplace edit would otherwise keep m_UseEdit true, and the
+    // grid would ignore the next keystroke.
+    const wIface = this.m_SpInterface;
+    const wPanel = this.rightPanel.current;
+    const wActive = typeof document !== 'undefined' ? document.activeElement : null;
+    const wFocusWasInPanel = wPanel != null && wActive != null && wPanel.contains(wActive);
+    if (wIface && !wIface.isSpreadsheetDisposed?.()) {
+      if (wIface.m_SkSpInplaceEditProperty != null && typeof wIface.endEdit === 'function') {
+        void wIface.endEdit();
+      } else if (wFocusWasInPanel) {
+        wIface.focusGridCanvas?.();
+      }
+    }
     // setState applies width:0 on the next commit. reloadView reads the canvas
     // client size, so it must run after flex layout has given that width back
     // to the grid — otherwise JsonView keeps the columns from the narrow pane.

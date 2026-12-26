@@ -392,6 +392,14 @@ export function buildNativeFormatMenuTree() {
 }
 
 export async function applyNumberFormatByIndex(spInterface, index) {
+  // Ensure format catalog is loaded before attempting to use it
+  if (!isFormatCatalogLoaded()) {
+    await loadFormatCatalog();
+  }
+  
+  if (typeof index !== 'number' || index < 0 || !formatCatalog[index]) {
+    return false;
+  }
   const wEntry = formatCatalog[index];
   if (!wEntry || !spInterface) {
     return false;

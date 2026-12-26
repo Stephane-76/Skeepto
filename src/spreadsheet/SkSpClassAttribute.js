@@ -143,6 +143,7 @@ class SkSpClassAttribute extends SkComponent {
     this.m_NameObject = "";
     this.m_AnchorRow = null;
     this.m_AnchorCol = null;
+    this.m_ReloadSeq = 0;
     this.m_FloatingObjectName = null;
     this.m_AttributeFieldsLocked = false;
     this.m_EnumDraftValues = {};
@@ -542,6 +543,7 @@ class SkSpClassAttribute extends SkComponent {
 
   /** Load attribute values from the anchored class instance (JsonView c_v.c.a). */
   async reloadAttributePropertiesFromAnchor(sForce = false) {
+    const wSeq = (this.m_ReloadSeq = (this.m_ReloadSeq || 0) + 1);
     if (
       !sForce &&
       this.isPropertyEditActive() &&
@@ -580,16 +582,21 @@ class SkSpClassAttribute extends SkComponent {
     }
     this.m_FloatingObjectName = null;
 
-    // Keep host across reloadView: Apply often leaves the grid cursor on a picked range.
+    // Apply / reloadView can leave the cursor on a picked range. A normal
+    // cursor move onto a cell with no attributes must not restore that host.
     const wSavedAnchorRow = this.m_AnchorRow;
     const wSavedAnchorCol = this.m_AnchorCol;
 
     if (sForce && typeof wSp.reloadView === "function") {
       await wSp.reloadView();
+      if (wSeq !== this.m_ReloadSeq) {
+        return false;
+      }
     }
 
     this.ensureClassAnchorCell();
     if (
+      sForce &&
       (this.m_AnchorRow == null || this.m_AnchorCol == null) &&
       wSavedAnchorRow != null &&
       wSavedAnchorCol != null &&
@@ -603,6 +610,9 @@ class SkSpClassAttribute extends SkComponent {
     const wRow = this.m_AnchorRow;
     const wCol = this.m_AnchorCol;
     if (wRow == null || wCol == null) {
+      if (wSeq !== this.m_ReloadSeq) {
+        return false;
+      }
       this.clearAttributeList();
       return false;
     }
@@ -616,6 +626,9 @@ class SkSpClassAttribute extends SkComponent {
       ) {
         await wSp.endEdit();
       }
+      if (wSeq !== this.m_ReloadSeq) {
+        return false;
+      }
       this.clearAttributeList();
       return false;
     }
@@ -626,6 +639,9 @@ class SkSpClassAttribute extends SkComponent {
       this.m_Code = classEditorCode(this.m_ClassName);
 
       const wJson = await this.getJsonCellClass();
+      if (wSeq !== this.m_ReloadSeq) {
+        return false;
+      }
       if (!wJson) {
         this.clearAttributeList();
         return false;
@@ -694,6 +710,9 @@ class SkSpClassAttribute extends SkComponent {
         return wObj;
         }),
       );
+      if (wSeq !== this.m_ReloadSeq) {
+        return false;
+      }
 
       if (!sForce) {
         this.m_InplaceEditRefs = {};
@@ -717,6 +736,9 @@ class SkSpClassAttribute extends SkComponent {
         );
       });
     } catch (error) {
+      if (wSeq !== this.m_ReloadSeq) {
+        return false;
+      }
       console.error("SkSpClassAttribute: reloadAttributePropertiesFromAnchor failed", error);
       this.clearAttributeList();
       return false;
