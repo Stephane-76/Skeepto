@@ -504,6 +504,12 @@ export class SkConditionalFormat extends SkComponent {
 
     toggleDropdown = () => {
         const sp = this.props.SpInterface;
+        const spread = sp?.m_SkSpreadSheet
+            || (typeof window !== 'undefined' ? window.SkSpreadSheet : null);
+        if (spread && typeof spread.toggleRightPanelTab === 'function') {
+            spread.toggleRightPanelTab('Conditional');
+            return;
+        }
         if (sp?.m_SkSpCommand?.openTab) {
             sp.m_SkSpCommand.openTab('Conditional');
             return;

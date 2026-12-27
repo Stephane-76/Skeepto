@@ -21,6 +21,12 @@ import {
   findFunctionSuggestToken,
   filterFunctionsByPrefix,
 } from "./SkSpFormulaFunctionSuggest.js";
+import {
+  plainTextForInplacePaste,
+  publishInplaceTextToEngine,
+  readOsClipboardSync,
+  writeOsClipboardSync,
+} from "./SkClipboardBridge.js";
 
 const INPLACE_STATIC_MIN_WIDTH_PX = 100;
 const INPLACE_CELL_LINE_HEIGHT_RATIO = 1.25;
@@ -122,6 +128,9 @@ class SkSpInplaceEdit extends SkComponent {
     this.boundBlur = this.blur.bind(this);
     this.boundContextMenu = this.contextMenu.bind(this);
     this.boundInput = this.input.bind(this);
+    this.boundCopy = this.copyClipboard.bind(this);
+    this.boundCut = this.cutClipboard.bind(this);
+    this.boundPaste = this.pasteClipboard.bind(this);
     this.m_Ref.current.addEventListener('keydown', this.boundKeyDown);
     this.m_Ref.current.addEventListener('keyup', this.boundKeyUp);
     this.m_Ref.current.addEventListener('input', this.boundInput);
@@ -133,6 +142,19 @@ class SkSpInplaceEdit extends SkComponent {
     this.m_Ref.current.addEventListener('blur', this.boundBlur);
 
     this.m_Ref.current.addEventListener('contextmenu', this.boundContextMenu);
+    this.m_Ref.current.addEventListener('copy', this.boundCopy);
+    this.m_Ref.current.addEventListener('cut', this.boundCut);
+    this.m_Ref.current.addEventListener('paste', this.boundPaste);
+    if (!this.m_Static) {
+      // Portal origin is viewport-fixed; keep it aligned when the window moves.
+      this.boundPortalRelayout = () => {
+        if (!this.m_Unmount) {
+          this.forceUpdate();
+        }
+      };
+      window.addEventListener("resize", this.boundPortalRelayout);
+      window.addEventListener("scroll", this.boundPortalRelayout, true);
+    }
     if (this.canOfferFunctionSuggest()) {
       loadFormulaFunctionCatalog()
         .then(() => {
@@ -373,6 +395,14 @@ class SkSpInplaceEdit extends SkComponent {
       this.m_Ref.current.removeEventListener('focus', this.boundFocus);
       this.m_Ref.current.removeEventListener('blur', this.boundBlur);
       this.m_Ref.current.removeEventListener('contextmenu', this.boundContextMenu);
+      this.m_Ref.current.removeEventListener('copy', this.boundCopy);
+      this.m_Ref.current.removeEventListener('cut', this.boundCut);
+      this.m_Ref.current.removeEventListener('paste', this.boundPaste);
+    }
+    if (this.boundPortalRelayout) {
+      window.removeEventListener("resize", this.boundPortalRelayout);
+      window.removeEventListener("scroll", this.boundPortalRelayout, true);
+      this.boundPortalRelayout = null;
     }
 
     // Release property range-pick session when this field unmounts (e.g. CF panel closed).
@@ -1462,7 +1492,9 @@ class SkSpInplaceEdit extends SkComponent {
       this.insertMouseText(wTextBefore+sSelection+wTextAfter);  
       this.selectInsertedReference(wStart, sSelection);
       this.m_Shift = true;
-    } else if (wStart !== wEnd) {
+    } else if (wStart !== wEnd && this.m_Shift) {
+      // Replace the last picked A1 token only. A user text selection
+      // (for copy/cut) must stay intact.
       let wTextBefore = wText.substring(0, wStart);
       let wTextAfter = wText.substring(wEnd, wText.length);
       this.insertMouseText(wTextBefore+sSelection+wTextAfter);
@@ -1511,6 +1543,30 @@ class SkSpInplaceEdit extends SkComponent {
       return;
     }
     if (await this.leaveFormSheetOnTab(event)) {
+      return;
+    }
+
+    // Formula point-mode / AcceptSelection collapses the caret on ordinary
+    // keys. Handle clipboard shortcuts here: Electron does not reliably
+    // fire native copy/paste events for a selected in-place substring.
+    if (this.isNativeClipboardShortcut(event)) {
+      const wKey = String(event.key || "").toLowerCase();
+      if (wKey === "a") {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      try {
+        if (wKey === "c") {
+          await this.m_SpInterface.copy();
+        } else if (wKey === "x") {
+          await this.m_SpInterface.cut();
+        } else if (wKey === "v") {
+          await this.m_SpInterface.paste();
+        }
+      } catch (error) {
+        console.error("SkSpInplaceEdit clipboard shortcut failed:", error);
+      }
       return;
     }
     
@@ -1663,6 +1719,14 @@ class SkSpInplaceEdit extends SkComponent {
         });
         return;
       }
+      // Already editing: keep the caret and any text selection.
+      if (
+        this.m_SpInterface &&
+        typeof this.m_SpInterface.getUseEdit === 'function' &&
+        this.m_SpInterface.getUseEdit()
+      ) {
+        return;
+      }
       this.m_SpInterface.beginEdit();
     }
   }
@@ -1705,8 +1769,94 @@ class SkSpInplaceEdit extends SkComponent {
     }, 120);
   }
 
+  isNativeClipboardShortcut(event) {
+    if (!(event.metaKey || event.ctrlKey) || event.altKey) {
+      return false;
+    }
+    const wKey = String(event.key || "").toLowerCase();
+    return wKey === "c" || wKey === "v" || wKey === "x" || wKey === "a";
+  }
+
+  clipboardSelectionText() {
+    const el = this.m_Ref.current;
+    if (!el) {
+      return "";
+    }
+    const wValue = el.value != null ? String(el.value) : "";
+    const wStart = el.selectionStart ?? 0;
+    const wEnd = el.selectionEnd ?? 0;
+    return wStart !== wEnd ? wValue.substring(wStart, wEnd) : wValue;
+  }
+
+  applyClipboardText(sText) {
+    const el = this.m_Ref.current;
+    if (!el || el.disabled || el.readOnly) {
+      return;
+    }
+    const wText = sText != null ? String(sText) : "";
+    const wStart = el.selectionStart ?? el.value.length;
+    const wEnd = el.selectionEnd ?? el.value.length;
+    el.setRangeText(wText, wStart, wEnd, "end");
+    this.m_Text = el.value;
+    this.input({ target: el });
+    const wMirrorEdit = this.returnMirrorEdit();
+    if (wMirrorEdit != null && wMirrorEdit !== this) {
+      wMirrorEdit.setText(el.value);
+    }
+  }
+
+  copyClipboard(event) {
+    const wText = this.clipboardSelectionText();
+    if (event && event.clipboardData) {
+      event.clipboardData.setData("text/plain", wText);
+      event.preventDefault();
+    }
+    // Electron pasteboard: clipboardData alone does not always reach other apps.
+    writeOsClipboardSync(wText);
+    publishInplaceTextToEngine(wText);
+  }
+
+  cutClipboard(event) {
+    const el = this.m_Ref.current;
+    if (!el || el.disabled || el.readOnly) {
+      if (event) {
+        event.preventDefault();
+      }
+      return;
+    }
+    const wStart = el.selectionStart ?? 0;
+    const wEnd = el.selectionEnd ?? 0;
+    if (wStart === wEnd) {
+      el.setSelectionRange(0, el.value.length);
+    }
+    this.copyClipboard(event);
+    this.applyClipboardText("");
+  }
+
+  pasteClipboard(event) {
+    const el = this.m_Ref.current;
+    if (!el || el.disabled || el.readOnly) {
+      if (event) {
+        event.preventDefault();
+      }
+      return;
+    }
+    let wOs = "";
+    if (event && event.clipboardData) {
+      wOs = event.clipboardData.getData("text/plain") || "";
+    }
+    if (wOs === "") {
+      wOs = readOsClipboardSync();
+    }
+    const wText = plainTextForInplacePaste(wOs);
+    if (event) {
+      event.preventDefault();
+    }
+    this.applyClipboardText(wText);
+  }
+
   contextMenu(event) {
-    event.preventDefault();
+    // Keep the native Cut / Copy / Paste menu on the in-place editor.
   }
 
   // True when an external property-level inplace edit (attribute panel,
@@ -1771,6 +1921,78 @@ class SkSpInplaceEdit extends SkComponent {
     return wCell;
   }
 
+  /**
+   * Screen box of the grid canvas. Some browsers omit ancestor CSS zoom from
+   * getBoundingClientRect(); in that case scale the layout origin by display zoom.
+   */
+  cellEditPortalMetrics() {
+    if (typeof document === "undefined") {
+      return null;
+    }
+    const wCanvas =
+      document.getElementById("GridCanvas") ||
+      document.getElementsByClassName("SkSpGridCanvas")[0];
+    if (!wCanvas) {
+      return null;
+    }
+    const wRect = wCanvas.getBoundingClientRect();
+    const wDisplayZoom =
+      this.m_SpInterface && typeof this.m_SpInterface.getDisplayZoom === "function"
+        ? this.m_SpInterface.getDisplayZoom()
+        : 1;
+    const wLayoutW = wCanvas.offsetWidth || wRect.width || 1;
+    const wLayoutH = wCanvas.offsetHeight || wRect.height || 1;
+    const wMeasured = wRect.width / wLayoutW;
+    const wRectIsLayout =
+      Math.abs(wMeasured - 1) < 0.02 && Math.abs(wDisplayZoom - 1) > 0.02;
+    const wScale = wRectIsLayout
+      ? wDisplayZoom
+      : Number.isFinite(wMeasured) && wMeasured > 0
+        ? wMeasured
+        : wDisplayZoom || 1;
+    return {
+      left: wRectIsLayout ? wRect.left * wDisplayZoom : wRect.left,
+      top: wRectIsLayout ? wRect.top * wDisplayZoom : wRect.top,
+      width: wLayoutW,
+      height: wLayoutH,
+      scale: wScale,
+    };
+  }
+
+  /**
+   * Mount the cell editor on document.body, scaled with transform (not CSS zoom)
+   * so mouse caret and text selection stay aligned with the painted cell.
+   */
+  portalCellEditor(sEditor) {
+    if (typeof document === "undefined" || !document.body) {
+      return sEditor;
+    }
+    // Always portal on first paint so the textarea node is not remounted
+    // later (listeners are attached once in componentDidMount).
+    const wMetrics = this.cellEditPortalMetrics() || {
+      left: 0,
+      top: 0,
+      width: 0,
+      height: 0,
+      scale: 1,
+    };
+    return createPortal(
+      <div
+        className="SkSpInplaceEditPortal"
+        style={{
+          left: wMetrics.left,
+          top: wMetrics.top,
+          width: wMetrics.width,
+          height: wMetrics.height,
+          transform: `scale(${wMetrics.scale})`,
+        }}
+      >
+        {sEditor}
+      </div>,
+      document.body
+    );
+  }
+
   renderCell() {
     let wCell = this.resolveRenderCellJson();
     const wHidden = this.isPropertyEditActive();
@@ -1803,7 +2025,7 @@ class SkSpInplaceEdit extends SkComponent {
         : wHidden
           ? { visibility: "hidden", pointerEvents: "none" }
           : undefined;
-      return (
+      return this.portalCellEditor(
         <textarea
           className="SkSpInplaceEdit"
           ref={this.m_Ref}
@@ -1891,17 +2113,17 @@ class SkSpInplaceEdit extends SkComponent {
       visibility: wHidden ? "hidden" : "visible",
       pointerEvents: wHidden ? "none" : "auto",
     };
-    return (
-    <textarea className="SkSpInplaceEdit"
-      defaultValue={this.m_Text}
-      disabled={this.state.Disabled}
-      autoComplete="off"
-      placeholder={this.props.placeholder}
-      ref={this.m_Ref} 
-      id={this.m_Id}
-      rows={1}
-      style={wCellStyle} 
-      />
+    return this.portalCellEditor(
+      <textarea className="SkSpInplaceEdit"
+        defaultValue={this.m_Text}
+        disabled={this.state.Disabled}
+        autoComplete="off"
+        placeholder={this.props.placeholder}
+        ref={this.m_Ref} 
+        id={this.m_Id}
+        rows={1}
+        style={wCellStyle} 
+        />
     );
   }
 

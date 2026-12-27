@@ -37,6 +37,16 @@ import {
 } from '../SkActiveFile.js';
 import SkSpClassAttribute from "./SkSpClassAttribute.js";
 import { parseFloatingObjectsJson } from "./SkSpFloatingObject.js";
+import {
+  enginePayloadForCellPaste,
+  plainTextForInplacePaste,
+  publishEngineClipboardToOs,
+  publishInplaceTextToEngine,
+  readOsClipboard,
+  writeEngineClipboard,
+  writeOsClipboard,
+  writeOsClipboardSync,
+} from "./SkClipboardBridge.js";
 import { hydrateJsonViewCellFormats } from "./SkJsonViewFormatHydrate.js";
 import {
   SK_BASE_LEFT_SIZE,
@@ -1954,6 +1964,13 @@ class SkSpInterface {
       if (!sItem?.n) {
         return null;
       }
+      // Array attributes keep the engine JSON object; ValueAttribute rejects arrays.
+      if (
+        sItem.t === "a" ||
+        (sItem.v != null && typeof sItem.v === "object" && sItem.v.t === "a")
+      ) {
+        return { n: sItem.n, v: sItem.v };
+      }
       let wWire = sItem.v != null ? String(sItem.v) : "";
       const wKind = sItem.k != null ? String(sItem.k) : "";
       // comboOptions: JSON(A1:A3) without "=" must still compile as a formula.
@@ -2166,6 +2183,15 @@ class SkSpInterface {
       } else {
         wOk = true;
         for (const wWire of wWireBatch) {
+          if (wWire.v != null && typeof wWire.v === "object") {
+            console.error(
+              "commitAllCellClassAttributes skipped array without batch API:",
+              sCellRef,
+              wWire.n,
+            );
+            wOk = false;
+            continue;
+          }
           const wItemOk = wUi.valueAttribute(
             sCellRef,
             wWire.n,
@@ -2470,10 +2496,16 @@ class SkSpInterface {
         }
         // Attribute panel follows the cursor even when a widget edit just
         // set m_CursorEdit (a digit or a click on Calendar / Number).
+        const wActive = typeof document !== "undefined" ? document.activeElement : null;
+        const wInAttributePanel =
+          wActive != null &&
+          typeof wActive.closest === "function" &&
+          wActive.closest(".SkSpListAttribute") != null;
         if (
           this.m_SkSpClassAttribute != null &&
           !this.isAttributePanelPropertyEdit() &&
           !this.isPropertyRangePickerEdit() &&
+          !wInAttributePanel &&
           this.m_Select.last() === null
         ) {
           void this.m_SkSpClassAttribute.Resetcursor();
@@ -2593,7 +2625,21 @@ class SkSpInterface {
                 return wEd;
             }
         }
-        return null;
+        // Clipboard helpers can move focus off the editor. While a cell is
+        // being edited, keep targeting the in-place field instead of the grid.
+        if (!this.getUseEdit()) {
+            return null;
+        }
+        for (const wEd of wCandidates) {
+            const el = wEd.m_Ref && wEd.m_Ref.current;
+            if (el && !el.disabled && el.selectionStart !== el.selectionEnd) {
+                return wEd;
+            }
+        }
+        if (this.shouldShowCellInplaceEdit() && this.m_SkSpInplaceEdit) {
+            return this.m_SkSpInplaceEdit;
+        }
+        return this.m_SkSpInplaceEditProperty || this.m_SkSpInplaceEditStatic || null;
     }
 
     /** Any mounted editor caret is in formula point mode (=SUM(). */
@@ -8175,15 +8221,116 @@ class SkSpInterface {
       await this.reloadView();
     }
     
+    activeInplaceEditElement() {
+      const wEd = this.getActiveInplaceEdit?.();
+      const el = wEd && wEd.m_Ref ? wEd.m_Ref.current : null;
+      if (!el || el.disabled) {
+        return null;
+      }
+      return el;
+    }
+
+    inplaceClipboardText(sElement) {
+      const el = sElement || this.activeInplaceEditElement();
+      if (!el) {
+        return "";
+      }
+      const wStart = el.selectionStart ?? 0;
+      const wEnd = el.selectionEnd ?? 0;
+      const wValue = el.value != null ? String(el.value) : "";
+      return wStart !== wEnd ? wValue.substring(wStart, wEnd) : wValue;
+    }
+
+    applyInplacePasteText(sText) {
+      const wEd = this.getActiveInplaceEdit?.();
+      const el = wEd && wEd.m_Ref ? wEd.m_Ref.current : null;
+      if (!el || el.disabled) {
+        return false;
+      }
+      if (el.readOnly) {
+        return true;
+      }
+      const wText = sText != null ? String(sText) : "";
+      if (typeof wEd.applyClipboardText === "function") {
+        wEd.applyClipboardText(wText);
+        return true;
+      }
+      const wStart = el.selectionStart ?? el.value.length;
+      const wEnd = el.selectionEnd ?? el.value.length;
+      el.setRangeText(wText, wStart, wEnd, "end");
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    }
+
+    async copyInplaceEditText(sCut) {
+      const el = this.activeInplaceEditElement();
+      if (!el) {
+        return false;
+      }
+      const wText = this.inplaceClipboardText(el);
+      const wSelStart = el.selectionStart ?? 0;
+      const wSelEnd = el.selectionEnd ?? 0;
+      writeOsClipboardSync(wText);
+      await writeOsClipboard(wText);
+      publishInplaceTextToEngine(wText);
+      try {
+        el.focus({ preventScroll: true });
+      } catch (_) {
+        el.focus();
+      }
+      el.setSelectionRange(wSelStart, wSelEnd);
+      if (sCut && !el.readOnly) {
+        const wStart = el.selectionStart ?? 0;
+        const wEnd = el.selectionEnd ?? 0;
+        if (wStart === wEnd) {
+          el.setSelectionRange(0, (el.value != null ? String(el.value) : "").length);
+        }
+        const wEd = this.getActiveInplaceEdit?.();
+        if (wEd && typeof wEd.applyClipboardText === "function") {
+          wEd.applyClipboardText("");
+        } else {
+          el.setRangeText("", el.selectionStart ?? 0, el.selectionEnd ?? 0, "end");
+          el.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+      }
+      return true;
+    }
+
+    async pasteInplaceEditText() {
+      const el = this.activeInplaceEditElement();
+      if (!el) {
+        return false;
+      }
+      if (el.readOnly) {
+        return true;
+      }
+      const wOs = await readOsClipboard();
+      const wText = plainTextForInplacePaste(wOs);
+      const wOk = this.applyInplacePasteText(wText);
+      try {
+        el.focus({ preventScroll: true });
+      } catch (_) {
+        el.focus();
+      }
+      return wOk;
+    }
+
     async copy() {
+      if (await this.copyInplaceEditText(false)) {
+        return true;
+      }
       this.setExtraUndo();
       let wSelection=this.selectstr();
       window.SkUISpreadSheet.copy(wSelection);
+      await publishEngineClipboardToOs();
       await this.reloadView();
       return true;
     }
 
     async cut() {
+      if (await this.copyInplaceEditText(true)) {
+        return true;
+      }
       this.setExtraUndo();
       let wSelection = this.selectstr();
       const wOk = window.SkUISpreadSheet.cut(wSelection);
@@ -8191,12 +8338,21 @@ class SkSpInterface {
         await this.notifyOperationFailure('Failed to cut');
         return false;
       }
+      await publishEngineClipboardToOs();
       await this.reloadViewAfterSpreadsheetMutation();
       return true;
     }
 
     async paste() {
+      if (this.activeInplaceEditElement()) {
+        return await this.pasteInplaceEditText();
+      }
       this.setExtraUndo();
+      const wOs = await readOsClipboard();
+      const wPayload = enginePayloadForCellPaste(wOs);
+      if (wPayload) {
+        writeEngineClipboard(wPayload);
+      }
       let wSelection=this.selectstr();
       const wOk = window.SkUISpreadSheet.paste(wSelection);
       if (!wOk) {

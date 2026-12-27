@@ -52,7 +52,7 @@
     width: max-content;
 }
 
-/* Border-type icons: SVG strokes are black by default — force light on dark popup */
+/* Border-type icons follow the dialog text color in both themes. */
 .SkBorder-buttons .SkMenuElement {
     display: flex;
     align-items: center;
@@ -88,6 +88,8 @@
     min-width: 16px;
     color: var(--sk-dialog-text);
     background-color: transparent;
+    /* Hover must hit the titled button, not the SVG icon. */
+    pointer-events: none;
 }
 
 .SkBorder-buttons .SkSvg path,
@@ -240,48 +242,5 @@
     .SkBorder-buttons {
         grid-template-columns: repeat(3, 1fr);
         gap: 3px;
-    }
-}
-
-/* Dark theme support */
-@media (prefers-color-scheme: dark) {
-    .SkBorder {
-        background: #2d2d2d;
-        border-color: #404040;
-        color: #ffffff;
-    }
-    
-    .SkBorder-styleButton,
-    .SkBorder-sizeButton {
-        background: #3d3d3d;
-        border-color: #555;
-        color: #ffffff;
-    }
-    
-    .SkBorder-styleButton:hover,
-    .SkBorder-sizeButton:hover {
-        background: #4d4d4d;
-        border-color: var(--sk-accent-google);
-    }
-    
-    .SkBorder-styleLabel,
-    .SkBorder-sizeLabel {
-        color: #e0e0e0;
-    }
-    
-    .SkBorder-styleDropdown,
-    .SkBorder-sizeDropdown {
-        background: #3d3d3d;
-        border-color: #555;
-        color: #ffffff;
-    }
-    
-    .SkBorder-styleOption:hover,
-    .SkBorder-sizeOption:hover {
-        background: #4d4d4d;
-    }
-    
-    .SkBorder-colorSelector {
-        background: #3d3d3d;
     }
 }

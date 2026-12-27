@@ -5,7 +5,7 @@
 // process (contextIsolation on, nodeIntegration off).
 // =============================================================================
 
-const { contextBridge, ipcRenderer, webUtils } = require('electron');
+const { contextBridge, ipcRenderer, webUtils, clipboard } = require('electron');
 
 contextBridge.exposeInMainWorld('skerDesktop', {
   // Native File-menu actions pushed from the main process.
@@ -89,5 +89,16 @@ contextBridge.exposeInMainWorld('skerDesktop', {
   // File > Open Recent. entry: { path, name, kind: 'sker' | 'xlsx' }.
   addRecentFile(entry) {
     ipcRenderer.send('sker:add-recent', entry);
+  },
+
+  // Native OS clipboard. navigator.clipboard is unreliable in Electron
+  // (permission prompts, lost user-gesture after await).
+  writeClipboard(text) {
+    clipboard.writeText(text != null ? String(text) : '');
+    return true;
+  },
+
+  readClipboard() {
+    return clipboard.readText();
   },
 });

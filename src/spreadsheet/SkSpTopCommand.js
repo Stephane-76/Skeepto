@@ -10,8 +10,6 @@ import SkMenuPopUp from "../component/SkMenuPopup";
 import SkFontSelector from "../component/SkFontSelector";
 import SkColor from "../component/SkColor";
 import SkBorder from "../component/SkBorder";
-import SkConditionalFormat from "../component/SkConditionalFormat";
-import { applyConditionalFormatFromUi } from "./SkConditionalFormatApply.js";
 import {
   toggleBold,
   toggleItalic,
@@ -171,7 +169,7 @@ class SkSpTopCommand extends SkComponent {
     this.openBackgroundColorPicker = this.openBackgroundColorPicker.bind(this);
     this.closeBackgroundColorPicker = this.closeBackgroundColorPicker.bind(this);
 
-    this.conditionalFormat = this.conditionalFormat.bind(this);
+    this.toggleConditionalPanel = this.toggleConditionalPanel.bind(this);
 
     this.m_RefMenuMoney = React.createRef();
     this.closeMenuPopUpMoney = this.closeMenuPopUpMoney.bind(this);
@@ -303,7 +301,6 @@ class SkSpTopCommand extends SkComponent {
   }
 
   undo() {
-    console.log(this);
     this.spInterface.undo().then(() => {
       // Nothing to do after
     });
@@ -717,13 +714,22 @@ class SkSpTopCommand extends SkComponent {
     this.setState({ menuPopUpBackgroundColor: false });
   }
 
-  async conditionalFormat(format) {
-    if (!format || !format.type) return;
-
-    try {
-      await applyConditionalFormatFromUi(this.spInterface, format);
-    } catch (error) {
-      console.error("Error applying conditional format:", error);
+  toggleConditionalPanel() {
+    this.setState({
+      menuPopUpBorder: false,
+      menuPopUpMoney: false,
+      menuPopUpFormatNumber: false,
+      menuPopUpFormatAccounting: false,
+      menuPopUpFormatDate: false,
+      menuPopUpFormatScientific: false,
+      menuPopUpPercent: false,
+      menuPopUpTextColor: false,
+      menuPopUpBackgroundColor: false,
+    });
+    const spread = this.spInterface?.m_SkSpreadSheet
+      || (typeof window !== 'undefined' ? window.SkSpreadSheet : null);
+    if (spread && typeof spread.toggleRightPanelTab === 'function') {
+      spread.toggleRightPanelTab('Conditional');
     }
   }
 
@@ -824,8 +830,8 @@ class SkSpTopCommand extends SkComponent {
         {/* Color Tools Group */}
         <div className="SkSpTopTool">
           {/* Text Color */}
-          <div style={{ position: 'relative' }} title="Text color">
-            <div className="SkTextColorButton" onClick={this.openTextColorPicker}>
+          <div style={{ position: 'relative' }}>
+            <div className="SkTextColorButton" title="Text color" onClick={this.openTextColorPicker}>
               <span className="SkTextColorLetter" style={{ color: this.state.textColor || 'var(--sk-color-tool)' }}>A</span>
             </div>
             {this.state.menuPopUpTextColor && (
@@ -843,8 +849,8 @@ class SkSpTopCommand extends SkComponent {
           </div>
           
           {/* Background Color */}
-          <div style={{ position: 'relative' }} title="Background color">
-            <div className="SkBackgroundColorButton" onClick={this.openBackgroundColorPicker}>
+          <div style={{ position: 'relative' }}>
+            <div className="SkBackgroundColorButton" title="Background color" onClick={this.openBackgroundColorPicker}>
               <span className="SkBackgroundColorFill">
                 <SvgFormatColorFillBucket className="SkBackgroundColorFill-bucket" aria-hidden="true" />
                 <span
@@ -868,8 +874,8 @@ class SkSpTopCommand extends SkComponent {
           </div>
           
           {/* Border — same pattern as Undo/Bold: plain SkSvg, no bordered wrapper */}
-          <div style={{ position: 'relative' }} title="Cell borders">
-            <div data-sk-toolbar-border-popup onClick={this.border}>
+          <div style={{ position: 'relative' }}>
+            <div data-sk-toolbar-border-popup title="Cell borders" onClick={this.border}>
               <SvgBorderAll className="SkSvg"/>
             </div>
             {this.state.menuPopUpBorder && (
@@ -880,12 +886,12 @@ class SkSpTopCommand extends SkComponent {
             )}
           </div>
           
-          {/* Conditional Formatting */}
-          <div title="Conditional formatting">
-            <SkConditionalFormat 
-              SpInterface={this.spInterface}
-              onFormatChange={this.conditionalFormat}
-            />
+          {/* Conditional Formatting — toggle the right-panel Conditional tab */}
+          <div title="Conditional formatting" onClick={this.toggleConditionalPanel}>
+            <svg className="SkSvg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <rect x="3" y="3" width="18" height="18" rx="2" fill="none" />
+              <path d="M9 9h6M9 15h6M9 12h6" fill="none" />
+            </svg>
           </div>
 
           <div title="Insert image (Ctrl+Shift+I)" onClick={this.insertImage}>

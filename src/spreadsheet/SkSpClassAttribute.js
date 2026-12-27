@@ -73,9 +73,89 @@ function attributeTypeHint(sTypeCode) {
       return "bool";
     case "da":
       return "date";
+    case "a":
+      return "array";
     default:
       return "value";
   }
+}
+
+function isArrayProperty(sTypeCode, sInst = null) {
+  return sTypeCode === "a" || sInst?.t === "a";
+}
+
+function variantCellText(sCell) {
+  if (sCell == null) {
+    return "";
+  }
+  if (typeof sCell !== "object") {
+    return String(sCell);
+  }
+  if (sCell.v == null) {
+    return "";
+  }
+  if (typeof sCell.v === "boolean") {
+    return sCell.v ? "true" : "false";
+  }
+  return String(sCell.v);
+}
+
+/** Decode a tVariantArray JSON payload into a rectangular grid of display strings. */
+function parseVariantArrayGrid(sValue) {
+  if (sValue == null || typeof sValue !== "object") {
+    return [];
+  }
+  const wRows = Number(sValue.r);
+  const wCols = Number(sValue.c);
+  const wCells = Array.isArray(sValue.v) ? sValue.v : [];
+  if (!Number.isFinite(wRows) || !Number.isFinite(wCols) || wRows <= 0 || wCols <= 0) {
+    return [];
+  }
+  if (wCells.length !== wRows * wCols) {
+    return [];
+  }
+  const wGrid = [];
+  for (let wRow = 0; wRow < wRows; wRow += 1) {
+    const wLine = [];
+    for (let wCol = 0; wCol < wCols; wCol += 1) {
+      wLine.push(variantCellText(wCells[wRow * wCols + wCol]));
+    }
+    wGrid.push(wLine);
+  }
+  return wGrid;
+}
+
+function arrayGridFromInstance(sInst) {
+  if (sInst == null) {
+    return [];
+  }
+  return parseVariantArrayGrid(sInst.v);
+}
+
+function typedFlagFromText(sText) {
+  const wText = String(sText ?? "").trim().toLowerCase();
+  return wText === "true" || wText === "1";
+}
+
+/** Rebuild the engine variant JSON for an n x 3 Dimensions table, or a generic grid. */
+function arrayGridToVariantJson(sGrid) {
+  const wGrid = Array.isArray(sGrid) ? sGrid : [];
+  if (wGrid.length === 0) {
+    return { t: "a", v: { r: 0, c: 0, v: [] } };
+  }
+  const wCols = Array.isArray(wGrid[0]) ? wGrid[0].length : 0;
+  const wCells = [];
+  for (const wLine of wGrid) {
+    for (let wCol = 0; wCol < wCols; wCol += 1) {
+      const wText = wLine?.[wCol] != null ? String(wLine[wCol]) : "";
+      if (wCols === 3 && wCol === 2) {
+        wCells.push({ t: "b", v: typedFlagFromText(wText) });
+      } else {
+        wCells.push({ t: "s", v: wText });
+      }
+    }
+  }
+  return { t: "a", v: { r: wGrid.length, c: wCols, v: wCells } };
 }
 
 function attributeValueHint(sTypeCode, sKind = "") {
@@ -88,6 +168,9 @@ function attributeValueHint(sTypeCode, sKind = "") {
   }
   const wBase = attributeTypeHint(sTypeCode);
   if (wBase === "bool") {
+    return `(${wBase})`;
+  }
+  if (wBase === "array") {
     return `(${wBase})`;
   }
   return `(${wBase}|formula)`;
@@ -146,8 +229,26 @@ class SkSpClassAttribute extends SkComponent {
     this.m_ReloadSeq = 0;
     this.m_FloatingObjectName = null;
     this.m_AttributeFieldsLocked = false;
+    this.m_AttributeLocalDirty = false;
     this.m_EnumDraftValues = {};
     this.m_EnumComboRefs = {};
+  }
+
+  markAttributeLocalDirty() {
+    this.m_AttributeLocalDirty = true;
+  }
+
+  /** True when a panel refresh would wipe in-progress Dimensions edits on the same cell. */
+  shouldKeepLocalAttributeEdits(sForce = false) {
+    if (sForce || !this.m_AttributeLocalDirty || this.state.properties.length === 0) {
+      return false;
+    }
+    const wSp = this.m_SpInterface;
+    const wCursor = typeof wSp?.cursor === "function" ? wSp.cursor() : null;
+    if (wCursor == null || this.m_AnchorRow == null || this.m_AnchorCol == null) {
+      return true;
+    }
+    return wCursor.row() === this.m_AnchorRow && wCursor.col() === this.m_AnchorCol;
   }
 
   syncEnumDraftFromProperties(sProperties) {
@@ -370,6 +471,7 @@ class SkSpClassAttribute extends SkComponent {
     this.m_AnchorCol = null;
     this.m_FloatingObjectName = null;
     this.m_AttributeFieldsLocked = false;
+    this.m_AttributeLocalDirty = false;
     this.m_EnumDraftValues = {};
     this.m_EnumComboRefs = {};
     this.endEdit();
@@ -378,6 +480,9 @@ class SkSpClassAttribute extends SkComponent {
 
   applyPropertyValuesToFields(sProperties) {
     for (const wItem of sProperties) {
+      if (isArrayProperty(wItem.t)) {
+        continue;
+      }
       const wRef = this.m_InplaceEditRefs[wItem.n]?.current;
       if (wRef == null || typeof wRef.setText !== "function") {
         continue;
@@ -395,6 +500,9 @@ class SkSpClassAttribute extends SkComponent {
     const wSp = this.m_SpInterface;
     if (wSp == null || sEntry == null || !hasFloatingObjectAttributes(sEntry)) {
       this.m_FloatingObjectName = null;
+      return false;
+    }
+    if (this.shouldKeepLocalAttributeEdits(sForce)) {
       return false;
     }
 
@@ -462,7 +570,10 @@ class SkSpClassAttribute extends SkComponent {
         };
         const wInst = wArrayInstance.find((attr) => attr?.n === item.n);
         const wEnumLiteral = literalEnumAttributeValue(wInst, wObj.k);
-        if (wEnumLiteral != null) {
+        if (isArrayProperty(wObj.t, wInst)) {
+          wObj.t = "a";
+          wObj.v = arrayGridFromInstance(wInst);
+        } else if (wEnumLiteral != null) {
           wObj.v = wEnumLiteral;
         } else if (wInst) {
           if (SkCellClass.isRangeProperty(item)) {
@@ -483,7 +594,7 @@ class SkSpClassAttribute extends SkComponent {
             );
           }
         }
-        if (wObj.v == null || String(wObj.v).trim() === "") {
+        if (!isArrayProperty(wObj.t, wInst) && (wObj.v == null || String(wObj.v).trim() === "")) {
           wObj.v = readModelPropertyDefault(item);
         }
         if (wObj.n === "mode" && this.m_ClassName === NUMBER_CLASS_NAME) {
@@ -513,6 +624,10 @@ class SkSpClassAttribute extends SkComponent {
       if (!sForce) {
         this.m_InplaceEditRefs = {};
       }
+      if (this.shouldKeepLocalAttributeEdits(sForce)) {
+        return false;
+      }
+      this.m_AttributeLocalDirty = false;
       this.m_AttributeFieldsLocked = false;
       this.endEdit();
       const wInstanceName =
@@ -544,6 +659,9 @@ class SkSpClassAttribute extends SkComponent {
   /** Load attribute values from the anchored class instance (JsonView c_v.c.a). */
   async reloadAttributePropertiesFromAnchor(sForce = false) {
     const wSeq = (this.m_ReloadSeq = (this.m_ReloadSeq || 0) + 1);
+    if (this.shouldKeepLocalAttributeEdits(sForce)) {
+      return false;
+    }
     if (
       !sForce &&
       this.isPropertyEditActive() &&
@@ -670,7 +788,10 @@ class SkSpClassAttribute extends SkComponent {
         };
         const wInst = wArrayInstance.find((attr) => attr?.n === item.n);
         const wEnumLiteral = literalEnumAttributeValue(wInst, wObj.k);
-        if (wEnumLiteral != null) {
+        if (isArrayProperty(wObj.t, wInst)) {
+          wObj.t = "a";
+          wObj.v = arrayGridFromInstance(wInst);
+        } else if (wEnumLiteral != null) {
           wObj.v = wEnumLiteral;
         } else if (wInst) {
           if (SkCellClass.isRangeProperty(item)) {
@@ -691,7 +812,7 @@ class SkSpClassAttribute extends SkComponent {
             );
           }
         }
-        if (wObj.v == null || String(wObj.v).trim() === "") {
+        if (!isArrayProperty(wObj.t, wInst) && (wObj.v == null || String(wObj.v).trim() === "")) {
           wObj.v = readModelPropertyDefault(item);
         }
         if (wObj.n === "mode" && this.m_ClassName === NUMBER_CLASS_NAME) {
@@ -717,6 +838,10 @@ class SkSpClassAttribute extends SkComponent {
       if (!sForce) {
         this.m_InplaceEditRefs = {};
       }
+      if (this.shouldKeepLocalAttributeEdits(sForce)) {
+        return false;
+      }
+      this.m_AttributeLocalDirty = false;
       this.m_AttributeFieldsLocked = false;
       this.endEdit();
       const wInstanceName =
@@ -864,6 +989,10 @@ class SkSpClassAttribute extends SkComponent {
 
   handleAttributeFieldMouseDown = async (sPropertyName, event) => {
     const wProp = this.state.properties.find((wItem) => wItem.n === sPropertyName);
+    if (wProp && isArrayProperty(wProp.t)) {
+      this.setActiveProperty(sPropertyName);
+      return;
+    }
     if (wProp && SkCellClass.isEnumPropertyKind(wProp.k)) {
       if (this.m_AttributeFieldsLocked) {
         event.preventDefault();
@@ -888,7 +1017,7 @@ class SkSpClassAttribute extends SkComponent {
   lockAllPropertyFields() {
     this.m_AttributeFieldsLocked = true;
     for (const wItem of this.state.properties) {
-      if (SkCellClass.isEnumPropertyKind(wItem.k)) {
+      if (SkCellClass.isEnumPropertyKind(wItem.k) || isArrayProperty(wItem.t)) {
         continue;
       }
       const wRef = this.m_InplaceEditRefs[wItem.n]?.current;
@@ -1040,8 +1169,79 @@ class SkSpClassAttribute extends SkComponent {
     applyNumberMode(window.SkUISpreadSheet, wHostRef, sMode, wHostSheet);
   }
 
+  handleArrayCellChange = (sPropertyName, sRow, sCol, sValue) => {
+    this.markAttributeLocalDirty();
+    this.setState((sPrev) => ({
+      properties: sPrev.properties.map((wItem) => {
+        if (wItem.n !== sPropertyName || !Array.isArray(wItem.v)) {
+          return wItem;
+        }
+        const wGrid = wItem.v.map((wLine, wRow) => {
+          if (wRow !== sRow || !Array.isArray(wLine)) {
+            return wLine;
+          }
+          return wLine.map((wCell, wCol) => (wCol === sCol ? sValue : wCell));
+        });
+        return { ...wItem, v: wGrid };
+      }),
+    }));
+    this.setActiveProperty(sPropertyName);
+  };
+
+  handleArrayAddRow = (sPropertyName) => {
+    this.markAttributeLocalDirty();
+    this.setState((sPrev) => ({
+      properties: sPrev.properties.map((wItem) => {
+        if (wItem.n !== sPropertyName) {
+          return wItem;
+        }
+        const wGrid = Array.isArray(wItem.v) ? wItem.v : [];
+        const wCols = wGrid[0]?.length || (wItem.n === "Dimensions" ? 3 : 1);
+        const wLine = Array.from({ length: wCols }, (_, wCol) =>
+          wCols === 3 && wCol === 2 ? "false" : "",
+        );
+        return { ...wItem, t: "a", v: wGrid.concat([wLine]) };
+      }),
+    }));
+    this.setActiveProperty(sPropertyName);
+  };
+
+  handleArrayRemoveRow = (sPropertyName, sRow) => {
+    this.markAttributeLocalDirty();
+    this.setState((sPrev) => ({
+      properties: sPrev.properties.map((wItem) => {
+        if (wItem.n !== sPropertyName || !Array.isArray(wItem.v)) {
+          return wItem;
+        }
+        return { ...wItem, v: wItem.v.filter((_, wRow) => wRow !== sRow) };
+      }),
+    }));
+    this.setActiveProperty(sPropertyName);
+  };
+
   collectPropertyValuesForCommit() {
-    return this.state.properties.map((wItem) => {
+    return this.state.properties.flatMap((wItem) => {
+      if (isArrayProperty(wItem.t)) {
+        const wGrid = Array.isArray(wItem.v)
+          ? wItem.v.filter((wLine) => {
+              if (!Array.isArray(wLine)) {
+                return false;
+              }
+              // Drop unfinished dimension rows that have no name yet.
+              if (wItem.n === "Dimensions" || wLine.length === 3) {
+                return String(wLine[0] ?? "").trim() !== "";
+              }
+              return true;
+            })
+          : [];
+        return [{
+          n: wItem.n,
+          l: wItem.l != null ? String(wItem.l) : wItem.n,
+          v: arrayGridToVariantJson(wGrid),
+          k: wItem.k != null ? String(wItem.k) : "",
+          t: "a",
+        }];
+      }
       let wText = wItem.v != null ? String(wItem.v) : "";
       if (!SkCellClass.isEnumPropertyKind(wItem.k)) {
         const wRef = this.m_InplaceEditRefs[wItem.n]?.current;
@@ -1221,6 +1421,10 @@ class SkSpClassAttribute extends SkComponent {
               const wIsActiveField = this.state.Cursor === wItem.n;
               const wTypeHint = attributeValueHint(wItem.t, wItem.k);
               const wIsEnum = SkCellClass.isEnumPropertyKind(wItem.k);
+              const wIsArray = isArrayProperty(wItem.t);
+              const wArrayGrid = wIsArray && Array.isArray(wItem.v) ? wItem.v : [];
+              const wArrayCols = wArrayGrid[0]?.length || 0;
+              const wIsDimensionTable = wIsArray && wArrayCols === 3;
               const wEnumChoices = wIsEnum
                 ? SkCellClass.enumChoicesFromKind(wItem.k).map((wChoice) => ({
                     value: wChoice,
@@ -1246,21 +1450,110 @@ class SkSpClassAttribute extends SkComponent {
                   <div
                     className={[
                       "SkSpAttribute-field",
-                      wIsEnum ? "SkSpAttribute-field--enum" : "SkSpControlPanel-formula",
-                    ].join(" ")}
+                      wIsEnum ? "SkSpAttribute-field--enum" : "",
+                      wIsArray ? "SkSpAttribute-field--array" : "",
+                      !wIsEnum && !wIsArray ? "SkSpControlPanel-formula" : "",
+                    ].filter(Boolean).join(" ")}
                     onMouseDownCapture={
-                      wIsEnum
+                      wIsEnum || wIsArray
                         ? undefined
                         : (event) => this.handleAttributeFieldMouseDown(wItem.n, event)
                     }
                     onMouseDown={
-                      wIsEnum && !this.m_AttributeFieldsLocked
+                      (wIsEnum || wIsArray) && !this.m_AttributeFieldsLocked
                         ? () => this.setActiveProperty(wItem.n)
                         : undefined
                     }
-                    title={wIsEnum ? "Choose a value" : "Click to edit"}
+                    title={wIsEnum ? "Choose a value" : wIsArray ? "Edit array rows" : "Click to edit"}
                   >
-                    {wIsEnum ? (
+                    {wIsArray ? (
+                      <div className="SkSpAttribute-arrayWrap">
+                        {wArrayGrid.length === 0 ? (
+                          <div className="SkSpAttribute-arrayEmpty">No rows</div>
+                        ) : (
+                          <table className="SkSpAttribute-array">
+                            <thead>
+                              <tr>
+                                {wIsDimensionTable || wArrayCols === 0 ? (
+                                  <>
+                                    <th>Dimension</th>
+                                    <th>Member</th>
+                                    <th>Typed</th>
+                                  </>
+                                ) : (
+                                  Array.from({ length: wArrayCols }, (_, wCol) => (
+                                    <th key={wCol}>{wCol + 1}</th>
+                                  ))
+                                )}
+                                <th className="SkSpAttribute-arrayAction" aria-label="Remove" />
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {wArrayGrid.map((wLine, wRow) => (
+                                <tr key={`${wItem.n}-${wRow}`}>
+                                  {(Array.isArray(wLine) ? wLine : []).map((wCell, wCol) => {
+                                    const wTypedCol =
+                                      (wIsDimensionTable || wLine.length === 3) && wCol === 2;
+                                    return (
+                                      <td key={`${wItem.n}-${wRow}-${wCol}`}>
+                                        {wTypedCol ? (
+                                          <input
+                                            type="checkbox"
+                                            checked={typedFlagFromText(wCell)}
+                                            disabled={this.m_AttributeFieldsLocked}
+                                            onChange={(event) =>
+                                              this.handleArrayCellChange(
+                                                wItem.n,
+                                                wRow,
+                                                wCol,
+                                                event.target.checked ? "true" : "false",
+                                              )
+                                            }
+                                          />
+                                        ) : (
+                                          <input
+                                            type="text"
+                                            value={wCell != null ? String(wCell) : ""}
+                                            readOnly={this.m_AttributeFieldsLocked}
+                                            onChange={(event) =>
+                                              this.handleArrayCellChange(
+                                                wItem.n,
+                                                wRow,
+                                                wCol,
+                                                event.target.value,
+                                              )
+                                            }
+                                          />
+                                        )}
+                                      </td>
+                                    );
+                                  })}
+                                  <td className="SkSpAttribute-arrayAction">
+                                    <button
+                                      type="button"
+                                      className="SkSpAttribute-arrayRemove"
+                                      title="Remove dimension"
+                                      disabled={this.m_AttributeFieldsLocked}
+                                      onClick={() => this.handleArrayRemoveRow(wItem.n, wRow)}
+                                    >
+                                      ×
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        )}
+                        <button
+                          type="button"
+                          className="SkSpAttribute-arrayAdd"
+                          disabled={this.m_AttributeFieldsLocked}
+                          onClick={() => this.handleArrayAddRow(wItem.n)}
+                        >
+                          Add dimension
+                        </button>
+                      </div>
+                    ) : wIsEnum ? (
                       <SkComboBox
                         ref={this.ensureEnumComboRef(wItem.n)}
                         className="SkComboBox--attribute-enum"

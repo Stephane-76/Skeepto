@@ -2133,8 +2133,8 @@ class SkTextEditor extends SkComponent {
         <div className="SkSeparator_Svg" />
 
         <div className={`SkSpTopTool SkTextEditor-colorTool${readOnly ? ' SkTextEditor-fontTool--disabled' : ''}`}>
-          <div style={{ position: 'relative' }} title="Text color">
-            <div className="SkTextColorButton" onClick={this.openTextColorPicker}>
+          <div style={{ position: 'relative' }}>
+            <div className="SkTextColorButton" title="Text color" onClick={this.openTextColorPicker}>
               <span
                 className="SkTextColorLetter"
                 style={{ color: textColor || 'var(--sk-color-tool)' }}
@@ -2156,8 +2156,8 @@ class SkTextEditor extends SkComponent {
             ) : null}
           </div>
 
-          <div style={{ position: 'relative' }} title="Fill color">
-            <div className="SkBackgroundColorButton" onClick={this.openBackgroundColorPicker}>
+          <div style={{ position: 'relative' }}>
+            <div className="SkBackgroundColorButton" title="Fill color" onClick={this.openBackgroundColorPicker}>
               <span className="SkBackgroundColorFill">
                 <SvgFormatColorFillBucket className="SkBackgroundColorFill-bucket" aria-hidden="true" />
                 <span

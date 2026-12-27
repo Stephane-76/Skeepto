@@ -580,6 +580,8 @@ class SkSpGridCanvas extends SkCanvas {
         switch(event.key) {
           case 'c':
           case 'C': {
+              event.preventDefault();
+              event.stopPropagation();
               if (!await this.m_SpInterface.copy()) {
                 console.error("Copy failed");
               }
@@ -599,6 +601,8 @@ class SkSpGridCanvas extends SkCanvas {
     
           case 'v':
           case 'V': {
+              event.preventDefault();
+              event.stopPropagation();
               if (!await this.m_SpInterface.paste()) {
                 console.error("Paste failed");
               }

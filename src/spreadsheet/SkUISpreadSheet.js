@@ -619,6 +619,37 @@ class SkUISpreadSheet {
         return wEngine.Paste(ref, sheet);
     }
 
+    /**
+     * GetClipboard wraps the payload as {"result":"..."} but JsonStringResult
+     * does not escape quotes, so a JSON copy payload is not valid JSON.
+     */
+    _parseCallStringResult(raw) {
+        const wRaw = raw != null ? String(raw) : "";
+        try {
+            const wParsed = JSON.parse(wRaw);
+            if (wParsed && Object.prototype.hasOwnProperty.call(wParsed, "result")) {
+                return wParsed.result != null ? String(wParsed.result) : "";
+            }
+        } catch (_) {
+            // Fall through: unescaped clipboard JSON.
+        }
+        const wPrefix = '{"result":"';
+        if (wRaw.startsWith(wPrefix) && wRaw.endsWith('"}')) {
+            return wRaw.substring(wPrefix.length, wRaw.length - 2);
+        }
+        return wRaw;
+    }
+
+    getClipboard() {
+        const wEngine = this._requireEngine('getClipboard');
+        const wRaw = wEngine.Call("GetClipboard", "{}");
+        return this._parseCallStringResult(wRaw);
+    }
+
+    setClipboard(text) {
+        return this.call_Result("SetClipboard", { text: text != null ? String(text) : "" });
+    }
+
     move(sourceRef, destRef, sheet = "") {
         const wEngine = this._requireEngine('move');
         return wEngine.Move(sourceRef, destRef, sheet);

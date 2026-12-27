@@ -234,25 +234,6 @@
     }
 }
 
-/* Dark mode support */
-@media (prefers-color-scheme: dark) {
-    .SkColor__dropdown {
-        background: #2d2d2d;
-        border-color: #444;
-        color: #fff;
-    }
-    
-    .SkColor__color-text {
-        background: #3d3d3d;
-        color: #fff;
-        border-color: #555;
-    }
-    
-    .SkColor__section-title {
-        color: #ccc;
-    }
-}
-
 /* Inline mode styles */
 .SkColor--inline {
     display: flex;

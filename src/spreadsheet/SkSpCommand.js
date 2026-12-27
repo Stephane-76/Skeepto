@@ -318,6 +318,11 @@ class SkSpCommand extends SkComponent {
     return this.stackRef?.current?.getActivePanel?.() === "Debug";
   }
 
+  /** Active right-panel tab label (e.g. "Conditional"). */
+  getActivePanel() {
+    return this.stackRef?.current?.getActivePanel?.() ?? null;
+  }
+
   handleCloseClick() {
     if (typeof this.props.onClose === 'function') {
       this.props.onClose();

@@ -10,8 +10,11 @@ const SHOW_DELAY_MS = 280;
 const EDGE_PAD = 8;
 const GAP_BELOW = 6;
 
+// Font/size/color dropdowns keep their own native titles. Toolbar popups
+// (borders, text color, fill) use the same custom hints as the toolbar:
+// native titles are clipped near the top of the window.
 const SKIP_CLOSEST =
-  '.SkSpTopCommand-popup, .SkMenuPopUp, .Sk-font-selector-dropdown, .Sk-size-selector-dropdown, .SkColor__dropdown';
+  '.SkMenuPopUp, .Sk-font-selector-dropdown, .Sk-size-selector-dropdown, .SkColor__dropdown';
 
 function disarmNativeTitle(el) {
   if (!el || !el.getAttribute) return '';
@@ -23,6 +26,15 @@ function disarmNativeTitle(el) {
     return native;
   }
   return existing;
+}
+
+// SVG <title> / <desc> (Streamline icon names) show a native tooltip that
+// wins over the button title, e.g. "cell-border-frame" instead of "All borders".
+function stripSvgNativeTitles(root) {
+  if (!root || !root.querySelectorAll) return;
+  root.querySelectorAll('svg title, svg desc').forEach((node) => {
+    node.remove();
+  });
 }
 
 function hintHostFrom(target, root) {
@@ -73,6 +85,7 @@ export default function SkToolbarHint() {
     };
 
     const disarmToolbarTitles = () => {
+      stripSvgNativeTitles(root);
       root.querySelectorAll('[title]').forEach((el) => {
         if (el.closest(SKIP_CLOSEST)) return;
         disarmNativeTitle(el);
@@ -110,6 +123,17 @@ export default function SkToolbarHint() {
     };
 
     disarmToolbarTitles();
+    // React re-applies title= on hover re-render (SkMenuElement). Strip it
+    // again so the native tooltip cannot race the custom hint.
+    const observer = new MutationObserver(() => {
+      disarmToolbarTitles();
+    });
+    observer.observe(root, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['title'],
+    });
     root.addEventListener('pointerover', onOver);
     root.addEventListener('pointerleave', hide);
     root.addEventListener('pointerdown', hide);
@@ -117,6 +141,7 @@ export default function SkToolbarHint() {
 
     return () => {
       hide();
+      observer.disconnect();
       root.removeEventListener('pointerover', onOver);
       root.removeEventListener('pointerleave', hide);
       root.removeEventListener('pointerdown', hide);

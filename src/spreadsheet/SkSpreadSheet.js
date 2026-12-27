@@ -1211,6 +1211,17 @@ class SkSpreadSheet extends SkComponent {
     }
   };
 
+  // Open the named right-panel tab, or close the panel when that tab is already showing.
+  toggleRightPanelTab = (tabLabel) => {
+    const wOpen = this.state.rightPanelWidth > 0;
+    const wActive = this.rightCommandRef.current?.getActivePanel?.();
+    if (wOpen && wActive === tabLabel) {
+      this.closeRightPanel();
+      return;
+    }
+    this.openRightPanelTab(tabLabel);
+  };
+
   render() {
     let wZoom = 1;
     if (this.m_SpInterface) {
