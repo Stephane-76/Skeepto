@@ -72,12 +72,20 @@ function unitExponentFromJson(c, primaryKey, alternateKey) {
  * Unit suffix for tCellUnit JavaScript JSON (SkCellClassUnit::JsonJavaScript): u, p, fu, fp;
  * mirrors C++ tClassUnit::Str() with superscript exponents for display.
  */
+function cellUnitHasError(c) {
+  return !!(c && typeof c === 'object' && c.e);
+}
+
+function cellUnitErrorText(c) {
+  return c && c.se != null && String(c.se) !== '' ? String(c.se) : '#UNIT';
+}
+
 function cellUnitSuffixFromJson(c) {
   if (!c || typeof c !== 'object') {
     return '';
   }
-  if (c.hasOwnProperty('e')) {
-    return ' ' + (c.se != null && c.se !== '' ? c.se : '');
+  if (cellUnitHasError(c)) {
+    return '';
   }
   let s = ' ' + (c.u != null ? c.u : '');
   const pNum = unitExponentFromJson(c, 'p', 'pw');
@@ -191,6 +199,10 @@ function cellValueIsNumber(sCell) {
     return true;
   }
   if (t === 'c' && sCell.c_v && sCell.c_v.c) {
+    // #UNIT is an error label, so General alignment follows text / #DIV/0!.
+    if (sCell.c_v.n === 'tCellUnit' && cellUnitHasError(sCell.c_v.c)) {
+      return false;
+    }
     const wCalc = sCell.c_v.c.t;
     return wCalc === 'i' || wCalc === 'd' || wCalc === 'da';
   }
@@ -356,6 +368,9 @@ class SkSpCellCanvas  {
  GetCellText(sCell) {
     if (sCell.c_t==="c") {
       if (sCell.c_v.n==="tCellUnit") {
+        if (cellUnitHasError(sCell.c_v.c)) {
+          return cellUnitErrorText(sCell.c_v.c);
+        }
         return String(sCell.f_value) + cellUnitSuffixFromJson(sCell.c_v.c);
       }
     }
@@ -889,11 +904,16 @@ class SkSpCellCanvas  {
   // Is tCellUnit ==============================================================
   if (sCell.c_t==="c") {
     if (sCell.c_v.n==="tCellUnit") {
-      wUnitChar = cellUnitSuffixFromJson(sCell.c_v.c);
-      if (wUnitChar !== '') {
-        const wUnitMeasure=sContext.measureText(wUnitChar);
-        wUnitHeight = wUnitMeasure.fontBoundingBoxAscent + wUnitMeasure.fontBoundingBoxDescent;
-        wUnitWidth=Math.round(wUnitMeasure.width);
+      if (cellUnitHasError(sCell.c_v.c)) {
+        wCellText = cellUnitErrorText(sCell.c_v.c);
+        wUnitChar = '';
+      } else {
+        wUnitChar = cellUnitSuffixFromJson(sCell.c_v.c);
+        if (wUnitChar !== '') {
+          const wUnitMeasure=sContext.measureText(wUnitChar);
+          wUnitHeight = wUnitMeasure.fontBoundingBoxAscent + wUnitMeasure.fontBoundingBoxDescent;
+          wUnitWidth=Math.round(wUnitMeasure.width);
+        }
       }
     }
   }

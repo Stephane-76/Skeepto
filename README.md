@@ -389,7 +389,10 @@ See [`Node/Server/Model/DATABASE_SCHEMA.md`](./Node/Server/Model/DATABASE_SCHEMA
 for the MongoDB schema, [`docs/Import-Excel.md`](./docs/Import-Excel.md) to
 import `.xlsx` files, and
 [`docs/Spreadsheet-React-Classes.md`](./docs/Spreadsheet-React-Classes.md) for
-the React chrome and the engine Unit classes, and
+the React chrome and the engine Unit classes,
+[`docs/Spreadsheet-Units.md`](./docs/Spreadsheet-Units.md) for units as
+first-class cell values (example workbook:
+[`examples/Units.sker`](./examples/Units.sker)), and
 [`docs/Spreadsheet-CellClass.md`](./docs/Spreadsheet-CellClass.md) for the
 extensible CellClass widgets (`SkCellClassCheck`, charts, and subclasses).
 

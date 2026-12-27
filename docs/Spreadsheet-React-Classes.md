@@ -28,6 +28,11 @@ Units are **not** in the CellClass palette (`SkSpClass` filters them out).
 Apply them from **Tools → Unit** (`SkSpUnit`) or the `unit:family:unit` menu
 action.
 
+Skeepto is the first spreadsheet that stores the unit in the cell and uses
+it in formulas. The overview and the example workbook are in
+[`Spreadsheet-Units.md`](./Spreadsheet-Units.md) and
+[`../examples/Units.sker`](../examples/Units.sker).
+
 ---
 
 ## 2. Spreadsheet React architecture
@@ -253,7 +258,7 @@ in lockstep with the engine `CstRecUnit*` tables.
 | `u` | Numerator symbol |
 | `p` | Numerator exponent (always emitted for L/M/T) |
 | `fu` / `fp` | Denominator symbol / exponent |
-| `e` / `se` | Dimensional error (display suffix) |
+| `e` / `se` | Dimensional error. The grid paints `se` (`#UNIT`) and hides the magnitude |
 
 `SkSpCellCanvas` (`cellUnitSuffixFromJson`) appends the Unicode suffix
 (`12.5 cm²/s`). A `tCellUnit` cell is always painted, even when formatted
@@ -306,3 +311,5 @@ as described in [`Spreadsheet-CellClass.md`](./Spreadsheet-CellClass.md).
 | Undoable ApplyUnit | `skeepto-engine/Libraries/SkSpreadSheet/source/SKApi.cpp` |
 | WASM binding | `skeepto-engine/SkReactSpreadSheet/source/SkUISpreadSheetApi.cpp` |
 | Tests | `skeepto-engine/Libraries_test/SkSpreadSheet/source/TestSkCellClassUnit.cpp` |
+| Example workbook | [`../examples/Units.sker`](../examples/Units.sker) |
+| Units overview | [`Spreadsheet-Units.md`](./Spreadsheet-Units.md) |

@@ -21,6 +21,7 @@
 | **Controlled rendering** | Canvas grid: **serialized repaints**, grid lines and merges consistent with an Excel-like model. |
 | **Explicit architecture** | Engine and UI stay separate so contributors can onboard without guessing. |
 | **Shared Undo/Redo with rebase** | Several people edit the same workbook. On Undo or Redo, the WASM engine rebases the action: it recomputes the row and column from the edits the others have made since (`tRebasePlan` / `UndoRebaseLog`). Excel and Google Sheets do not rebase an undo against other users' changes inside the engine. |
+| **Units in the cell** | Skeepto is the first spreadsheet that stores a magnitude and a unit together. Formulas convert length, mass, and time, and they keep the unit through `SUM`, `AVERAGE`, `MIN`, `MAX`, and `ABS`. See [`Spreadsheet-Units.md`](./Spreadsheet-Units.md) and [`../examples/Units.sker`](../examples/Units.sker). |
 | **Self-hostable, no Docker required** | Runs natively: **Node.js (Fastify)**, **MongoDB**, and **nginx** as a reverse proxy. |
 
 ---

@@ -44,6 +44,19 @@ export function jsonViewCellDisplayText(cell) {
   if (preferLit !== undefined) {
     return preferLit;
   }
+  // Unit error paints like #DIV/0!: the code only, without the leftover magnitude.
+  if (
+    cell &&
+    cell.c_t === 'c' &&
+    cell.c_v &&
+    cell.c_v.n === 'tCellUnit' &&
+    cell.c_v.c &&
+    cell.c_v.c.e
+  ) {
+    return cell.c_v.c.se != null && String(cell.c_v.c.se) !== ''
+      ? String(cell.c_v.c.se)
+      : '#UNIT';
+  }
   if (cell && cell.hasOwnProperty('f_value') && cell.f_value != null && String(cell.f_value) !== '') {
     return String(cell.f_value);
   }
