@@ -111,7 +111,7 @@ and power samples (`m/s`, `km/h`, `m2`, `m3`, `cm2`).
 | Length | µm, mm, cm, m, km | to meter |
 | Mass | mg, g, kg, t | to gram |
 | Time | ms, s, min, h, d, month, year | to second |
-| Money | EUR, USD, GBP, JPY, CHF, CAD, AUD | none |
+| Money | ISO 4217 currencies (`eur`, `usd`, `gpb`, `yen`, …) | none |
 
 The C++ names are `tClassUnit` (the unit) and `tCellClassUnit` (the cell).
 JsonView exposes the cell as `tCellUnit`.

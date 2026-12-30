@@ -2684,6 +2684,11 @@ textarea.SkSpInplaceEditStatic[id^="InplaceEditFunc"] {
   transform: rotate(90deg);
 }
 
+.SkSpUnit-unitList {
+  max-height: 280px;
+  overflow-y: auto;
+}
+
 .SkSpUnit-unitList .SkMenuElement > div {
   display: flex;
   align-items: center;

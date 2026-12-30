@@ -151,7 +151,7 @@ Engine catalog families:
 
 | `t_UnitFamily` | API name | Concrete units | SI conversion |
 |----------------|----------|----------------|---------------|
-| `Monetary` | `Monetary` | eur, usd, gpb, yen, chf, cad, aud | no (strict equality) |
+| `Monetary` | `Monetary` | ISO 4217 (`eur`, `usd`, `gpb`, `yen`, …) | no (strict equality) |
 | `Length` | `Length` | micron, millimeter, centimeter, meter, kilometer | to **meter** |
 | `Time` | `Time` | millisecond, second, minute, hour, day, month, year | to **second** |
 | `Mass` | `Mass` | milligram (`mg`), gram (`g`), kilogram, tonne (`to`) | to **gram** |
@@ -284,7 +284,7 @@ Runtime still uses the enums in `SkUnit.hpp`.
 ## 5. Adding a unit
 
 1. Add the enum and `CstRecUnit*` row in `SkUnit.hpp`.
-2. Extend `GetSymbol` / `SiScaleFactor` in `SkUnit.cpp` if needed.
+2. Extend `UnitMoneySymbol` / `GetSymbol` / `SiScaleFactor` in `SkUnit.cpp` if needed.
 3. Wire `UndoApplyUnit` if it is a new family.
 4. Duplicate the entry in `SkUnitDefinitions.js` (`apiFamily` / `apiUnit`
    identical to the C++ `m_Name` values).
